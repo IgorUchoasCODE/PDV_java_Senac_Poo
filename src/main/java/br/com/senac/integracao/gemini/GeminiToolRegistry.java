@@ -147,6 +147,7 @@ public class GeminiToolRegistry {
                 props.put("comprimentoCm", prop("STRING", "Comprimento em centímetros (opcional, padrão: 0.00)"));
                 props.put("pesoBrutoKg", prop("STRING", "Peso bruto em kg (opcional, padrão: 0.00)"));
                 props.put("pesoLiquidoKg", prop("STRING", "Peso líquido em kg (opcional, padrão: 0.00)"));
+                props.put("durabilidadeDias", prop("INTEGER", "Durabilidade/validade padrão em dias a partir da entrada no estoque (ex: 15)"));
                 required.add("nome");
             }
             case PRODUTO_FISICO_ATUALIZAR_DIMENSOES -> {
@@ -202,6 +203,9 @@ public class GeminiToolRegistry {
                 props.put("novoNome", prop("STRING", "Novo nome cadastral a ser gravado no produto (opcional)"));
                 props.put("nome", prop("STRING", "Novo nome do produto (alias para novoNome)"));
                 props.put("descricao", prop("STRING", "Nova descrição detalhada do produto (opcional)"));
+                props.put("durabilidadeDias", prop("INTEGER", "Prazo padrão de durabilidade/validade em dias (ex: 15 para 15 dias)"));
+                props.put("dataValidadeLotes", prop("STRING", "Data de validade fixa para aplicar aos lotes ativos em estoque (YYYY-MM-DD, opcional)"));
+                props.put("atualizarLotes", prop("BOOLEAN", "Se true (padrão quando durabilidadeDias ou dataValidadeLotes é informado), atualiza a validade dos lotes ativos em estoque"));
             }
             case PRODUTO_CATALOGO_ATUALIZAR_PRECO -> {
                 props.put("idProduto", prop("INTEGER", "ID do produto no catálogo (opcional se informar nomeProduto)"));
@@ -213,7 +217,7 @@ public class GeminiToolRegistry {
                 props.put("idProduto", prop("INTEGER", "ID do produto a ser excluído permanentemente (opcional se informar nomeProduto)"));
                 props.put("nomeProduto", prop("STRING", "Nome do produto a ser excluído (opcional se informar idProduto)"));
             }
-            case PRODUTO_IMAGEM_ADICIONAR -> {
+            case PRODUCE_IMAGEM_ADICIONAR -> {
                 props.put("idProduto", prop("INTEGER", "ID do produto"));
                 props.put("caminhoArquivo", prop("STRING", "Caminho do arquivo local (opcional)"));
                 props.put("base64", prop("STRING", "Conteúdo binário codificado em Base64 (opcional)"));

@@ -95,8 +95,9 @@ public final class ResolvedorProduto {
                 : "0.00";
 
         StringBuilder sb = new StringBuilder();
-        sb.append(String.format("#%d - %s (%s) — Preço de venda: R$ %s%n",
-                p.getId(), nomeLimpo, umSigla, preco));
+        sb.append(String.format("#%d - %s (%s) — Preço de venda: R$ %s%s%n",
+                p.getId(), nomeLimpo, umSigla, preco,
+                p.getDurabilidadeDias() != null ? " • Durabilidade padrão: " + p.getDurabilidadeDias() + " dia(s)" : ""));
 
         // 1. Tipo do Produto (Digital vs Físico)
         if (p.isDigital()) {

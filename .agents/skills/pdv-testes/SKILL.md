@@ -8,7 +8,9 @@ description: >-
 
 # Execução Rápida de Testes — PDV Java
 
-Use este procedimento para validar alterações em `src/main` com baixo custo de tempo e tokens.
+> **REGRA OBRIGATÓRIA — PERMISSÃO PRÉVIA**: NUNCA execute `executar_testes.ps1`, `TesteBandejaContexto`, `TesteGeminiIntegracao`, `TesteFluxoPromptLongoEValidacao` ou qualquer suíte de testes (principalmente testes que acionam o contexto ou API da IA) automaticamente sem pedir e obter confirmação explícita do usuário antes.
+
+Use este procedimento apenas quando o usuário autorizar validar alterações em `src/main`:
 
 ## 1. Suite Completa Padrão (Compilação + 72 Rotas + Bandeja de Contexto)
 

@@ -25,7 +25,7 @@ import java.util.List;
         }
 )
 @Inheritance(strategy = InheritanceType.SINGLE_TABLE)
-@DiscriminatorColumn(name = "is_digital", discriminatorType = DiscriminatorType.INTEGER, columnDefinition = "TINYINT(1)")
+@DiscriminatorColumn(name = "is_digital", discriminatorType = DiscriminatorType.INTEGER)
 public abstract class Produto implements Serializable, Mensuravel {
 
     private static final long serialVersionUID = 1L;
@@ -43,8 +43,11 @@ public abstract class Produto implements Serializable, Mensuravel {
     @Column(name = "v_venda", precision = 20, scale = 4, nullable = true)
     private BigDecimal precoVenda = BigDecimal.ZERO;
 
-    @Column(name = "is_conjunto", nullable = false, columnDefinition = "TINYINT(1) DEFAULT 0")
+    @Column(name = "is_conjunto", nullable = false)
     private boolean isConjunto = false;
+
+    @Column(name = "durabilidade_dias", nullable = true)
+    private Integer durabilidadeDias;
 
     @ManyToOne
     @JoinColumn(name = "um_id")
@@ -151,6 +154,15 @@ public abstract class Produto implements Serializable, Mensuravel {
     public BigDecimal getPrecoVenda() {
         return precoVenda;
     }
+
+    public Integer getDurabilidadeDias() {
+        return durabilidadeDias;
+    }
+
+    public void setDurabilidadeDias(Integer durabilidadeDias) {
+        this.durabilidadeDias = (durabilidadeDias != null && durabilidadeDias > 0) ? durabilidadeDias : null;
+    }
+
     public Um getUm() {
         return um;
     }

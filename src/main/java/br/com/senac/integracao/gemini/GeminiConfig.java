@@ -15,8 +15,9 @@ import java.util.Properties;
  */
 public class GeminiConfig {
 
-    public static final String DEFAULT_MODEL = "gemini-3.8-flash";
+    public static final String DEFAULT_MODEL = "gemini-3-flash-preview";
     private static final String GEMINI_API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models/";
+    private static final String VERTEX_EXPRESS_BASE_URL = "https://aiplatform.googleapis.com/v1/publishers/google/models/";
 
     private String apiKey;
     private String model = DEFAULT_MODEL;
@@ -133,8 +134,16 @@ public class GeminiConfig {
         if (!isConfigurado()) {
             throw new IllegalStateException("Chave de API do Gemini não configurada. Defina a variável de ambiente GEMINI_API_KEY ou configure em config/gemini.properties.");
         }
-        String m = (modelName != null && !modelName.isBlank()) ? modelName : model;
-        return GEMINI_API_BASE_URL + m + ":generateContent?key=" + apiKey;
+        String m = (modelName != null && !modelName.isBlank()) ? modelName.trim() : model;
+        return GEMINI_API_BASE_URL + m + ":generateContent";
+    }
+
+    public String getVertexExpressEndpointUrl(String modelName) {
+        if (!isConfigurado()) {
+            throw new IllegalStateException("Chave de API do Gemini não configurada.");
+        }
+        String m = (modelName != null && !modelName.isBlank()) ? modelName.trim() : model;
+        return VERTEX_EXPRESS_BASE_URL + m + ":generateContent";
     }
 
     public String getApiKey() {

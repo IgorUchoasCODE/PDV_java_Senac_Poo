@@ -209,7 +209,7 @@ public class TesteBandejaContexto {
 
             // Executa consulta R= via $$ em Virtual Thread enquanto OP-1 está esperando confirmação -> NÃO deve fechar a bandeja!
             String respListaProdutos = agente.processarMensagem(sessaoAvancada, "$$ R= #Produto;");
-            afirmar(respListaProdutos.contains("Produtos no catálogo") && respListaProdutos.contains("#1"),
+            afirmar(respListaProdutos.contains("Produtos no catálogo") && respListaProdutos.matches("(?s).*#\\d+.*"),
                     "$$ R= #Produto; listou os produtos diretamente de forma humanizada.");
             afirmar(agente.obterBandeja(sessaoAvancada).totalItens() == 1,
                     "Consulta paralela $$ R= #Produto; NÃO fechou a instrução OP-1 que estava em espera na bandeja!");

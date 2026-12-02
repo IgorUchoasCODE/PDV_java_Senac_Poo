@@ -1,0 +1,18 @@
+# Configuracao de conexao ao Banco de Dados (copie para config/db.properties — este arquivo fica no .gitignore)
+# Modos suportados: auto | h2 | mysql | postgres
+db.mode=auto
+
+# Exemplo PostgreSQL:
+# db.mode=postgres
+# db.url=jdbc:postgresql://localhost:5432/stonecomercial
+# db.user=postgres
+# db.password=SUA_SENHA_AQUI
+
+# Exemplo MySQL 8.0:
+# db.mode=mysql
+# db.url=jdbc:mysql://127.0.0.1:3306/sazonalisei?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=America/Manaus&createDatabaseIfNotExist=true
+# db.user=root
+# db.password=SUA_SENHA_AQUI
+db.url=
+db.user=root
+db.password=

@@ -26,6 +26,7 @@ public class GeminiClientService {
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
     private volatile String modeloAtivoFixado = null;
+    private volatile Boolean usarVertexExpressFixado = null;
 
     public GeminiClientService() {
         this(GeminiConfig.getInstancia());
@@ -60,11 +61,50 @@ public class GeminiClientService {
      * Devolve a resposta estruturada contendo texto explicativo ou a lista de chamadas de ferramentas solicitadas.
      */
     public RespostaGemini conversarComTools(String mensagemUsuario, List<Map<String, Object>> historicoOpcional) throws IOException, InterruptedException {
-        Map<String, Object> payload = new LinkedHashMap<>();
+        Map<String, Object> payload = montarPayloadComTools(mensagemUsuario, historicoOpcional, true);
+        try {
+            JsonNode root = executarRequisicaoGemini(payload);
+            return interpretarResposta(root);
+        } catch (IOException ex) {
+            if (ex.getMessage() != null && ex.getMessage().contains("HTTP 400")) {
+                Map<String, Object> payloadCompacto = montarPayloadComTools(mensagemUsuario, historicoOpcional, false);
+                JsonNode root = executarRequisicaoGemini(payloadCompacto);
+                RespostaGemini resp = interpretarResposta(root);
+                if (!resp.temChamadasTools() && resp.getTexto() != null && resp.getTexto().contains("\"acoes\"")) {
+                    try {
+                        var interp = br.com.senac.integracao.ia.InterpretadorRespostaIA.interpretar(resp.getTexto());
+                        RespostaGemini convertido = new RespostaGemini();
+                        convertido.setTexto(interp.texto());
+                        for (var c : interp.chamadas()) {
+                            convertido.adicionarChamadaTool(new ChamadaToolIA(c.rota(), c.parametros()));
+                        }
+                        return convertido;
+                    } catch (IllegalArgumentException ignored) {
+                    }
+                }
+                return resp;
+            }
+            throw ex;
+        }
+    }
 
-        // Injeta System Instruction e Ferramentas do Sazonalisei
-        payload.put("system_instruction", GeminiToolRegistry.gerarSystemInstruction());
-        payload.put("tools", GeminiToolRegistry.gerarToolsWrapper());
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> montarPayloadComTools(
+            String mensagemUsuario,
+            List<Map<String, Object>> historicoOpcional,
+            boolean incluirTools) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        Map<String, Object> sys = GeminiToolRegistry.gerarSystemInstruction();
+        if (!incluirTools && sys.get("parts") instanceof List<?> parts && !parts.isEmpty()
+                && parts.get(0) instanceof Map<?, ?> m) {
+            String txtBase = String.valueOf(m.get("text"));
+            String txtCompacto = txtBase + "\n\n" + br.com.senac.integracao.ia.ManualInstrucoesIA.gerarResumoCompactoParaJson();
+            sys = Map.of("parts", List.of(Map.of("text", txtCompacto)));
+        }
+        payload.put("systemInstruction", sys);
+        if (incluirTools) {
+            payload.put("tools", GeminiToolRegistry.gerarToolsWrapper());
+        }
 
         List<Map<String, Object>> contents = new ArrayList<>();
         if (historicoOpcional != null && !historicoOpcional.isEmpty()) {
@@ -72,27 +112,62 @@ public class GeminiClientService {
         }
         contents.addAll(criarConteudoUsuario(mensagemUsuario));
         payload.put("contents", contents);
-
         payload.put("generationConfig", criarGenerationConfig());
-
-        JsonNode root = executarRequisicaoGemini(payload);
-        return interpretarResposta(root);
+        return payload;
     }
 
     /**
      * Envia arquivo binário (áudio de voz, foto de nota ou PDF de fatura) com prompt multimodal.
      */
     public RespostaGemini conversarMultimodal(String prompt, byte[] arquivoBytes, String mimeType) throws IOException, InterruptedException {
+        Map<String, Object> payload = montarPayloadMultimodal(prompt, arquivoBytes, mimeType, true);
+        try {
+            JsonNode root = executarRequisicaoGemini(payload);
+            return interpretarResposta(root);
+        } catch (IOException ex) {
+            if (ex.getMessage() != null && ex.getMessage().contains("HTTP 400")) {
+                Map<String, Object> payloadCompacto = montarPayloadMultimodal(prompt, arquivoBytes, mimeType, false);
+                JsonNode root = executarRequisicaoGemini(payloadCompacto);
+                RespostaGemini resp = interpretarResposta(root);
+                if (!resp.temChamadasTools() && resp.getTexto() != null && resp.getTexto().contains("\"acoes\"")) {
+                    try {
+                        var interp = br.com.senac.integracao.ia.InterpretadorRespostaIA.interpretar(resp.getTexto());
+                        RespostaGemini convertido = new RespostaGemini();
+                        convertido.setTexto(interp.texto());
+                        for (var c : interp.chamadas()) {
+                            convertido.adicionarChamadaTool(new ChamadaToolIA(c.rota(), c.parametros()));
+                        }
+                        return convertido;
+                    } catch (IllegalArgumentException ignored) {
+                    }
+                }
+                return resp;
+            }
+            throw ex;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> montarPayloadMultimodal(String prompt, byte[] arquivoBytes, String mimeType, boolean incluirTools) {
         Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("system_instruction", GeminiToolRegistry.gerarSystemInstruction());
-        payload.put("tools", GeminiToolRegistry.gerarToolsWrapper());
+        Map<String, Object> sys = GeminiToolRegistry.gerarSystemInstruction();
+        if (!incluirTools && sys.get("parts") instanceof List<?> parts && !parts.isEmpty()
+                && parts.get(0) instanceof Map<?, ?> m) {
+            String txtBase = String.valueOf(m.get("text"));
+            String txtCompacto = txtBase + "\n\n" + br.com.senac.integracao.ia.ManualInstrucoesIA.gerarResumoCompactoParaJson();
+            sys = Map.of("parts", List.of(Map.of("text", txtCompacto)));
+        }
+        payload.put("systemInstruction", sys);
+        if (incluirTools) {
+            payload.put("tools", GeminiToolRegistry.gerarToolsWrapper());
+        }
 
         Map<String, Object> inlineData = new LinkedHashMap<>();
-        inlineData.put("mime_type", mimeType);
+        inlineData.put("mimeType", mimeType);
         inlineData.put("data", Base64.getEncoder().encodeToString(arquivoBytes));
 
         Map<String, Object> partData = new LinkedHashMap<>();
-        partData.put("inline_data", inlineData);
+        partData.put("inlineData", inlineData);
 
         Map<String, Object> partText = new LinkedHashMap<>();
         partText.put("text", prompt);
@@ -103,16 +178,13 @@ public class GeminiClientService {
 
         payload.put("contents", Collections.singletonList(content));
         payload.put("generationConfig", criarGenerationConfig());
-
-        JsonNode root = executarRequisicaoGemini(payload);
-        return interpretarResposta(root);
+        return payload;
     }
 
     private JsonNode executarRequisicaoGemini(Map<String, Object> payloadMap) throws IOException, InterruptedException {
         String jsonBody = objectMapper.writeValueAsString(payloadMap);
 
         List<String> modelosParaTentar = new ArrayList<>();
-        // 1. Se já encontrou um modelo funcional nesta sessão, prioriza-o imediatamente (Zero latência de retentativa)
         if (modeloAtivoFixado != null) {
             modelosParaTentar.add(modeloAtivoFixado);
         }
@@ -120,54 +192,118 @@ public class GeminiClientService {
         if (modeloConfig != null && !modelosParaTentar.contains(modeloConfig)) {
             modelosParaTentar.add(modeloConfig);
         }
-        for (String fb : Arrays.asList("gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-3.8-flash")) {
+        for (String fb : Arrays.asList(
+                "gemini-3-flash-preview",
+                "gemini-3.1-flash-lite-preview",
+                "gemini-3.8-flash",
+                "gemini-3.5-flash-lite",
+                "gemini-flash-latest",
+                "gemini-flash-lite-latest"
+        )) {
             if (!modelosParaTentar.contains(fb)) {
                 modelosParaTentar.add(fb);
             }
         }
 
+        List<Boolean> modosEndpoint = Boolean.TRUE.equals(usarVertexExpressFixado)
+                ? List.of(true)
+                : (Boolean.FALSE.equals(usarVertexExpressFixado) ? List.of(false) : List.of(false, true));
+
+        Duration timeoutEfetivo = Duration.ofSeconds(Math.max(15, config.getTimeoutSeconds()));
+        String primeiroErroNaoAuth = "";
         String ultimoErro = "";
-        for (String modeloAtual : modelosParaTentar) {
-            String endpointUrl = config.getEndpointUrl(modeloAtual);
+        for (boolean usarVertex : modosEndpoint) {
+            for (String modeloAtual : modelosParaTentar) {
+                String endpointUrl = usarVertex
+                        ? config.getVertexExpressEndpointUrl(modeloAtual)
+                        : config.getEndpointUrl(modeloAtual);
 
-            try {
-                HttpRequest request = HttpRequest.newBuilder()
-                        .uri(URI.create(endpointUrl))
-                        .header("Content-Type", "application/json")
-                        .timeout(Duration.ofSeconds(15))
-                        .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
-                        .build();
+                try {
+                    HttpRequest request = HttpRequest.newBuilder()
+                            .uri(URI.create(endpointUrl))
+                            .header("Content-Type", "application/json")
+                            .header("x-goog-api-key", config.getApiKey())
+                            .timeout(timeoutEfetivo)
+                            .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
+                            .build();
 
-                HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+                    HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
 
-                if (response.statusCode() == 200) {
-                    if (!modeloAtual.equals(this.modeloAtivoFixado)) {
+                    if (response.statusCode() == 200) {
                         this.modeloAtivoFixado = modeloAtual;
+                        this.usarVertexExpressFixado = usarVertex;
+                        return objectMapper.readTree(response.body());
                     }
-                    return objectMapper.readTree(response.body());
-                }
 
-                if (response.statusCode() == 503 || response.statusCode() == 429) {
-                    ultimoErro = "HTTP " + response.statusCode() + " (" + modeloAtual + "): " + response.body();
-                    continue;
-                }
+                    if (response.statusCode() == 401 || response.statusCode() == 403) {
+                        String errAuth = "HTTP " + response.statusCode() + " (" + (usarVertex ? "Vertex" : "AI Studio")
+                                + "): " + resumirCorpoErro(response.body());
+                        if (primeiroErroNaoAuth.isBlank()) {
+                            ultimoErro = errAuth;
+                        }
+                        if (!usarVertex && Boolean.FALSE.equals(usarVertexExpressFixado)) {
+                            throw new IOException("Autenticação Gemini recusada (" + errAuth + ")");
+                        }
+                        break;
+                    }
 
-                if (response.statusCode() == 404) {
-                    ultimoErro = "HTTP 404: modelo não disponível (" + modeloAtual + ")";
-                    continue;
-                }
+                    if (response.statusCode() == 503 || response.statusCode() == 429 || response.statusCode() == 404) {
+                        ultimoErro = "HTTP " + response.statusCode() + " (" + modeloAtual + "): " + resumirCorpoErro(response.body());
+                        if (primeiroErroNaoAuth.isBlank()) {
+                            primeiroErroNaoAuth = ultimoErro;
+                        }
+                        continue;
+                    }
 
-                throw new IOException("Erro da API Gemini (HTTP " + response.statusCode() + "): " + response.body());
+                    throw new IOException("Erro da API Gemini (HTTP " + response.statusCode() + "): " + resumirCorpoErro(response.body()));
 
-            } catch (IOException e) {
-                if (e.getMessage() != null && e.getMessage().contains("HTTP 400")) {
-                    throw e;
+                } catch (IOException e) {
+                    if (e.getMessage() != null && e.getMessage().contains("HTTP 400")) {
+                        throw e;
+                    }
+                    ultimoErro = e.getMessage();
                 }
-                ultimoErro = e.getMessage();
             }
         }
 
-        throw new IOException("Não foi possível obter resposta da API Gemini após tentativas com múltiplos modelos. Último erro: " + ultimoErro);
+        String motivo = !primeiroErroNaoAuth.isBlank() ? primeiroErroNaoAuth : ultimoErro;
+        throw new IOException("Não foi possível obter resposta da API Gemini. Último erro: " + motivo);
+    }
+
+    private String resumirCorpoErro(String body) {
+        if (body == null || body.isBlank()) return "sem detalhes";
+        String limpo = body.replaceAll("\\s+", " ").trim();
+        return limpo.length() > 220 ? limpo.substring(0, 220) + "..." : limpo;
+    }
+
+    /**
+     * Executa um teste rápido de conectividade e autenticação com a API Gemini usando header x-goog-api-key.
+     */
+    public Map<String, Object> testarConexao() {
+        Map<String, Object> res = new LinkedHashMap<>();
+        long inicio = System.currentTimeMillis();
+        if (!config.isConfigurado()) {
+            res.put("ok", false);
+            res.put("modelo", config.getModel());
+            res.put("mensagem", "Chave de API do Gemini não configurada.");
+            res.put("latenciaMs", 0L);
+            return res;
+        }
+        try {
+            String resp = conversarTexto("Responda apenas: OK");
+            long lat = System.currentTimeMillis() - inicio;
+            res.put("ok", true);
+            res.put("modelo", modeloAtivoFixado != null ? modeloAtivoFixado : config.getModel());
+            res.put("mensagem", "Conectado ao Gemini (" + (resp != null ? resp.trim() : "OK") + ")");
+            res.put("latenciaMs", lat);
+        } catch (Exception e) {
+            long lat = System.currentTimeMillis() - inicio;
+            res.put("ok", false);
+            res.put("modelo", config.getModel());
+            res.put("mensagem", e.getMessage());
+            res.put("latenciaMs", lat);
+        }
+        return res;
     }
 
     private List<Map<String, Object>> criarConteudoUsuario(String texto) {

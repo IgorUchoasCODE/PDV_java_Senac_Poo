@@ -5,37 +5,133 @@ import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.Persistence;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Properties;
 
 public class JPAUtil {
 
     // "sazonalisei" = Seu MySQL local | "sazonalisei-embarcado" = Banco H2 Embarcado (modo MySQL)
     private static final String PERSISTENCE_UNIT_MYSQL = "sazonalisei";
     private static final String PERSISTENCE_UNIT_EMBARCADO = "sazonalisei-embarcado";
+    private static final Path ARQUIVO_DB_CONFIG = Paths.get("config/db.properties");
+    private static final String H2_PADRAO_URL = "jdbc:h2:./data/sazonalisei;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;AUTO_SERVER=TRUE";
 
     private static EntityManagerFactory emf;
+    private static volatile String modoBancoAtivo = "h2";
+    private static volatile String urlBancoAtiva = H2_PADRAO_URL;
+    private static volatile String usuarioBancoAtivo = "sa";
+    private static volatile boolean isMySqlAtivo = false;
+    private static volatile boolean isPostgresAtivo = false;
+    private static volatile String ultimoAvisoBanco = "";
 
     private JPAUtil() {
+    }
+
+    public static boolean isPostgresAtivo() {
+        return isPostgresAtivo;
     }
 
     public static synchronized EntityManagerFactory getEntityManagerFactory() {
         if (emf == null || !emf.isOpen()) {
             garantirArquivoPersistence();
+            DbConfigResolvido cfg = carregarConfigBanco();
             boolean isMySql = false;
-            try {
-                // 1ª Tentativa: Usa a sua persistência principal ("sazonalisei" - MySQL) se existir no persistence.xml
-                emf = Persistence.createEntityManagerFactory(PERSISTENCE_UNIT_MYSQL);
-                isMySql = true;
-            } catch (Exception e) {
-                // Fallback automático: Se quem clonou do Git estiver apenas com o 'sazonalisei-embarcado', inicia o H2 embarcado
-                System.out.println("📦 [JPAUtil] Persistência MySQL não encontrada ou indisponível. Iniciando banco embarcado (" + PERSISTENCE_UNIT_EMBARCADO + ")...");
-                emf = Persistence.createEntityManagerFactory(PERSISTENCE_UNIT_EMBARCADO);
+            boolean isPostgres = false;
+            ultimoAvisoBanco = "";
+
+            boolean querPostgres = "postgres".equals(cfg.modo())
+                    || "postgresql".equals(cfg.modo())
+                    || ("auto".equals(cfg.modo()) && !cfg.url().isBlank() && cfg.url().toLowerCase(Locale.ROOT).contains("postgresql"));
+
+            if (querPostgres) {
+                try {
+                    String pgUrl = !cfg.url().isBlank()
+                            ? cfg.url()
+                            : "jdbc:postgresql://localhost:5432/stonecomercial";
+                    String pgUser = cfg.usuario().isBlank() ? "postgres" : cfg.usuario();
+                    Map<String, Object> overrides = new LinkedHashMap<>();
+                    overrides.put("jakarta.persistence.jdbc.driver", "org.postgresql.Driver");
+                    overrides.put("jakarta.persistence.jdbc.url", pgUrl);
+                    overrides.put("jakarta.persistence.jdbc.user", pgUser);
+                    overrides.put("jakarta.persistence.jdbc.password", cfg.senha());
+                    overrides.put("hibernate.dialect", "org.hibernate.dialect.PostgreSQLDialect");
+                    emf = Persistence.createEntityManagerFactory(PERSISTENCE_UNIT_EMBARCADO, overrides);
+                    isPostgres = true;
+                    modoBancoAtivo = "postgres";
+                    urlBancoAtiva = pgUrl;
+                    usuarioBancoAtivo = pgUser;
+                } catch (Exception e) {
+                    ultimoAvisoBanco = "PostgreSQL indisponivel (" + resumirMensagem(e.getMessage()) + "). Usando H2 embarcado.";
+                    System.out.println("📦 [JPAUtil] " + ultimoAvisoBanco);
+                }
+            } else if ("mysql".equals(cfg.modo()) || ("auto".equals(cfg.modo()) && !cfg.url().isBlank() && cfg.url().toLowerCase(Locale.ROOT).contains("mysql"))) {
+                try {
+                    if (!cfg.url().isBlank()) {
+                        Map<String, Object> overrides = new LinkedHashMap<>();
+                        overrides.put("jakarta.persistence.jdbc.driver", "com.mysql.cj.jdbc.Driver");
+                        overrides.put("jakarta.persistence.jdbc.url", cfg.url());
+                        overrides.put("jakarta.persistence.jdbc.user", cfg.usuario());
+                        overrides.put("jakarta.persistence.jdbc.password", cfg.senha());
+                        overrides.put("hibernate.dialect", "org.hibernate.dialect.MySQLDialect");
+                        emf = Persistence.createEntityManagerFactory(PERSISTENCE_UNIT_EMBARCADO, overrides);
+                        urlBancoAtiva = cfg.url();
+                    } else {
+                        emf = Persistence.createEntityManagerFactory(PERSISTENCE_UNIT_MYSQL);
+                        urlBancoAtiva = "persistence-unit:" + PERSISTENCE_UNIT_MYSQL;
+                    }
+                    isMySql = true;
+                    modoBancoAtivo = "mysql";
+                    usuarioBancoAtivo = cfg.usuario();
+                } catch (Exception e) {
+                    ultimoAvisoBanco = "MySQL indisponivel (" + resumirMensagem(e.getMessage()) + "). Usando H2 embarcado.";
+                    System.out.println("📦 [JPAUtil] " + ultimoAvisoBanco);
+                }
+            } else if ("auto".equals(cfg.modo())) {
+                try {
+                    // 1ª Tentativa: Usa a persistência "sazonalisei" (MySQL) se configurada explicitamente no persistence.xml
+                    emf = Persistence.createEntityManagerFactory(PERSISTENCE_UNIT_MYSQL);
+                    isMySql = true;
+                    modoBancoAtivo = "mysql";
+                    urlBancoAtiva = "persistence-unit:" + PERSISTENCE_UNIT_MYSQL;
+                    usuarioBancoAtivo = "mysql";
+                } catch (Exception e) {
+                    ultimoAvisoBanco = "MySQL nao ativo; operando em H2 embarcado local.";
+                }
             }
+
+            if (emf == null || !emf.isOpen()) {
+                if ("h2".equals(cfg.modo()) && !cfg.url().isBlank() && cfg.url().toLowerCase(Locale.ROOT).contains(":h2:")) {
+                    Map<String, Object> overrides = new LinkedHashMap<>();
+                    overrides.put("jakarta.persistence.jdbc.driver", "org.h2.Driver");
+                    overrides.put("jakarta.persistence.jdbc.url", cfg.url());
+                    overrides.put("jakarta.persistence.jdbc.user", cfg.usuario().isBlank() ? "sa" : cfg.usuario());
+                    overrides.put("jakarta.persistence.jdbc.password", cfg.senha());
+                    emf = Persistence.createEntityManagerFactory(PERSISTENCE_UNIT_EMBARCADO, overrides);
+                    urlBancoAtiva = cfg.url();
+                    usuarioBancoAtivo = cfg.usuario().isBlank() ? "sa" : cfg.usuario();
+                } else {
+                    System.out.println("📦 [JPAUtil] Iniciando banco embarcado (" + PERSISTENCE_UNIT_EMBARCADO + ")...");
+                    emf = Persistence.createEntityManagerFactory(PERSISTENCE_UNIT_EMBARCADO);
+                    urlBancoAtiva = H2_PADRAO_URL;
+                    usuarioBancoAtivo = "sa";
+                }
+                isMySql = false;
+                isPostgres = false;
+                modoBancoAtivo = "h2";
+            }
+
+            isMySqlAtivo = isMySql;
+            isPostgresAtivo = isPostgres;
             MigracaoUnicidadeProduto.executar(emf);
-            inicializarViewsEProceduresNoBanco(isMySql);
+            inicializarViewsEProceduresNoBanco(isMySql, isPostgres);
         }
         return emf;
     }
@@ -44,7 +140,7 @@ public class JPAUtil {
      * Inicializa automaticamente as Views de busca pesada e as Stored Procedures de estoque FIFO/Lote Específico
      * diretamente no banco de dados após o Hibernate criar/atualizar as tabelas.
      */
-    private static void inicializarViewsEProceduresNoBanco(boolean isMySql) {
+    private static void inicializarViewsEProceduresNoBanco(boolean isMySql, boolean isPostgres) {
         try (EntityManager em = emf.createEntityManager()) {
             var tx = em.getTransaction();
             tx.begin();
@@ -140,10 +236,12 @@ public class JPAUtil {
                     "WHERE nv.tipo_nota = 'VENDA'"
             ).executeUpdate();
 
-            // Tabelas de Fatores Externos e Eventos (compatíveis com H2 e MySQL)
+            // Tabelas de Fatores Externos e Eventos (compatíveis com H2, MySQL e PostgreSQL)
+            String colIdEvento = isPostgres ? "id BIGSERIAL PRIMARY KEY, " : "id BIGINT AUTO_INCREMENT PRIMARY KEY, ";
+            String colDistancia = isPostgres ? "distancia_km DOUBLE PRECISION, " : "distancia_km DOUBLE, ";
             em.createNativeQuery(
                     "CREATE TABLE IF NOT EXISTS evento_externo (" +
-                    "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
+                    colIdEvento +
                     "fonte VARCHAR(12) NOT NULL, " +
                     "id_externo VARCHAR(60) NOT NULL, " +
                     "nome VARCHAR(300) NOT NULL, " +
@@ -154,13 +252,14 @@ public class JPAUtil {
                     "data_inicio DATE NULL, " +
                     "data_fim DATE NULL, " +
                     "data_texto VARCHAR(120), " +
-                    "distancia_km DOUBLE, " +
+                    colDistancia +
                     "url VARCHAR(500), " +
                     "segmento VARCHAR(120), " +
                     "situacao VARCHAR(80), " +
                     "proponente VARCHAR(200), " +
                     "resumo VARCHAR(600), " +
-                    "coletado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP" +
+                    "coletado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                    "CONSTRAINT uk_evento_fonte_id UNIQUE (fonte, id_externo)" +
                     ")"
             ).executeUpdate();
 
@@ -305,6 +404,143 @@ public class JPAUtil {
 
     public static EntityManager getEntityManager() {
         return getEntityManagerFactory().createEntityManager();
+    }
+
+    public static synchronized void reconectar() {
+        close();
+        getEntityManagerFactory();
+    }
+
+    public static synchronized Map<String, Object> salvarConfiguracaoEReconectar(
+            String modo, String url, String usuario, String senha) throws IOException {
+        Properties props = new Properties();
+        if (Files.exists(ARQUIVO_DB_CONFIG)) {
+            try (InputStream is = Files.newInputStream(ARQUIVO_DB_CONFIG)) {
+                props.load(is);
+            } catch (IOException ignored) {
+            }
+        }
+        String modoNorm = (modo != null && !modo.isBlank()) ? modo.trim().toLowerCase(Locale.ROOT) : "auto";
+        if ("postgresql".equals(modoNorm)) {
+            modoNorm = "postgres";
+        }
+        if (!"h2".equals(modoNorm) && !"mysql".equals(modoNorm) && !"postgres".equals(modoNorm) && !"auto".equals(modoNorm)) {
+            modoNorm = "auto";
+        }
+        props.setProperty("db.mode", modoNorm);
+        props.setProperty("db.url", url != null ? url.trim() : "");
+        props.setProperty("db.user", usuario != null ? usuario.trim() : "");
+        if (senha != null && !senha.isBlank()) {
+            props.setProperty("db.password", senha);
+        }
+
+        if (ARQUIVO_DB_CONFIG.getParent() != null) {
+            Files.createDirectories(ARQUIVO_DB_CONFIG.getParent());
+        }
+        try (OutputStream os = Files.newOutputStream(ARQUIVO_DB_CONFIG)) {
+            props.store(os, "Sazonalisei DB Config (local)");
+        }
+        reconectar();
+        return getStatusConexaoBanco();
+    }
+
+    public static Map<String, Object> getStatusConexaoBanco() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        boolean conectado = false;
+        long totalProdutos = 0;
+        long totalPessoas = 0;
+        long totalNotas = 0;
+        long totalMapeamentosClientes = 0;
+        long totalMapeamentosEventos = 0;
+        String erro = "";
+
+        try (EntityManager em = getEntityManager()) {
+            Object ping = em.createNativeQuery("SELECT 1").getSingleResult();
+            conectado = ping != null;
+            totalProdutos = contarTabelaSeguro(em, "SELECT COUNT(p) FROM Produto p");
+            totalPessoas = contarTabelaSeguro(em, "SELECT COUNT(p) FROM Pessoa p");
+            totalNotas = contarTabelaSeguro(em, "SELECT COUNT(n) FROM Nota n");
+            totalMapeamentosClientes = contarTabelaSeguro(em, "SELECT COUNT(m) FROM MapeamentoConsumoCliente m");
+            totalMapeamentosEventos = contarTabelaSeguro(em, "SELECT COUNT(e) FROM MapeamentoEventoSazonal e");
+        } catch (Exception e) {
+            erro = resumirMensagem(e.getMessage());
+        }
+
+        DbConfigResolvido cfg = carregarConfigBanco();
+        out.put("conectado", conectado);
+        out.put("modoAtivo", modoBancoAtivo);
+        out.put("modoConfigurado", cfg.modo());
+        out.put("isMySql", isMySqlAtivo);
+        out.put("isPostgres", isPostgresAtivo);
+        out.put("motorNome", isPostgresAtivo ? "PostgreSQL" : (isMySqlAtivo ? "MySQL 8.0" : "H2 Embarcado (Modo MySQL)"));
+        out.put("urlAtiva", mascararUrlBanco(urlBancoAtiva));
+        out.put("urlConfigurada", mascararUrlBanco(cfg.url()));
+        out.put("usuario", usuarioBancoAtivo);
+        out.put("aviso", !erro.isBlank() ? erro : ultimoAvisoBanco);
+        out.put("contadores", Map.of(
+                "produtos", totalProdutos,
+                "pessoas", totalPessoas,
+                "notas", totalNotas,
+                "mapeamentosClientes", totalMapeamentosClientes,
+                "mapeamentosEventos", totalMapeamentosEventos
+        ));
+        return out;
+    }
+
+    private static long contarTabelaSeguro(EntityManager em, String jpql) {
+        try {
+            Object r = em.createQuery(jpql).getSingleResult();
+            return r instanceof Number n ? n.longValue() : 0L;
+        } catch (Exception e) {
+            return 0L;
+        }
+    }
+
+    private record DbConfigResolvido(String modo, String url, String usuario, String senha) {}
+
+    private static DbConfigResolvido carregarConfigBanco() {
+        Properties props = new Properties();
+        if (Files.exists(ARQUIVO_DB_CONFIG)) {
+            try (InputStream is = Files.newInputStream(ARQUIVO_DB_CONFIG)) {
+                props.load(is);
+            } catch (IOException ignored) {
+            }
+        }
+        String modo = primeiroNaoVazio(System.getenv("SAZONALISEI_DB_MODE"),
+                System.getProperty("SAZONALISEI_DB_MODE"),
+                props.getProperty("db.mode"),
+                "auto").toLowerCase(Locale.ROOT);
+        String url = primeiroNaoVazio(System.getenv("SAZONALISEI_DB_URL"),
+                System.getProperty("SAZONALISEI_DB_URL"),
+                props.getProperty("db.url"),
+                "");
+        String usuario = primeiroNaoVazio(System.getenv("SAZONALISEI_DB_USER"),
+                System.getProperty("SAZONALISEI_DB_USER"),
+                props.getProperty("db.user"),
+                "");
+        String senha = primeiroNaoVazio(System.getenv("SAZONALISEI_DB_PASS"),
+                System.getProperty("SAZONALISEI_DB_PASS"),
+                props.getProperty("db.password"),
+                "");
+        return new DbConfigResolvido(modo, url, usuario, senha);
+    }
+
+    private static String primeiroNaoVazio(String... vals) {
+        for (String v : vals) {
+            if (v != null && !v.isBlank()) return v.trim();
+        }
+        return "";
+    }
+
+    private static String mascararUrlBanco(String url) {
+        if (url == null || url.isBlank()) return "";
+        return url.replaceAll("(?i)(password=)[^&;]+", "$1****");
+    }
+
+    private static String resumirMensagem(String msg) {
+        if (msg == null || msg.isBlank()) return "erro de conexao";
+        String limpa = msg.replace('\n', ' ').trim();
+        return limpa.length() > 140 ? limpa.substring(0, 140) + "..." : limpa;
     }
 
     public static synchronized void close() {

@@ -1,9 +1,11 @@
 package br.com.senac.integracao.eventos;
 
+import br.com.senac.integracao.cache.CacheDiscoJsonFatores;
 import br.com.senac.integracao.cache.CacheEntry;
 import br.com.senac.integracao.geolocalizacao.Coordenada;
 import br.com.senac.interfaces.ProvedorFatorExterno;
 import br.com.senac.repository.modal.nota.VinculoFatorExternoNota;
+import com.fasterxml.jackson.core.type.TypeReference;
 
 import java.net.URI;
 import java.net.URLEncoder;
@@ -25,10 +27,10 @@ import java.util.regex.Pattern;
 public class MinisterioCulturaService implements ProvedorFatorExterno {
 
     private static final String SALIC_API_URL = "https://api.salic.cultura.gov.br/api/v1/projetos";
-    private static final Duration TTL_CACHE_EVENTOS = Duration.ofDays(7);
+    private static final Duration TTL_CACHE_EVENTOS = Duration.ofHours(12);
 
     private final HttpClient httpClient;
-    // Cache de 7 dias por "CIDADE|UF|LIMITE" para evitar consultas repetidas na API SALIC
+    // Cache de 12h (memória + JSON em disco) por "CIDADE|UF|LIMITE" para evitar consultas repetidas na API SALIC
     private final Map<String, CacheEntry<List<ProjetoCulturalMinC>>> cacheEventos7Dias = new ConcurrentHashMap<>();
 
     public MinisterioCulturaService() {
@@ -51,6 +53,12 @@ public class MinisterioCulturaService implements ProvedorFatorExterno {
         if (emCache != null && emCache.isValido()) {
             return emCache.dados();
         }
+        var emDisco = CacheDiscoJsonFatores.lerSeValido(
+                "eventos_minc", chaveCache, new TypeReference<List<ProjetoCulturalMinC>>() {});
+        if (emDisco.isPresent()) {
+            cacheEventos7Dias.put(chaveCache, emDisco.get());
+            return emDisco.get().dados();
+        }
 
         String url = String.format("%s?UF=%s&municipio=%s&limit=%d&format=json",
                 SALIC_API_URL,
@@ -59,6 +67,7 @@ public class MinisterioCulturaService implements ProvedorFatorExterno {
                 limite);
 
         List<ProjetoCulturalMinC> projetos = new ArrayList<>();
+        boolean obteveSucessoHttp = false;
         try {
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(url))
@@ -70,38 +79,38 @@ public class MinisterioCulturaService implements ProvedorFatorExterno {
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 System.err.println("[MinisterioCulturaService] SALIC retornou HTTP " + response.statusCode());
-                return projetos;
-            }
-            String json = response.body();
+            } else {
+                obteveSucessoHttp = true;
+                String json = response.body();
 
-            // Divide cada objeto de projeto retornado em _embedded.projetos
-            String[] blocos = json.split("\\{\"PRONAC\":");
-            for (int i = 1; i < blocos.length; i++) {
-                String bloco = "{\"PRONAC\":" + blocos[i];
-                String pronac = extrairCampo(bloco, "PRONAC");
-                String nome = decodificarUnicode(extrairCampo(bloco, "nome"));
-                String segmento = decodificarUnicode(extrairCampo(bloco, "segmento"));
-                String dataInicio = extrairCampo(bloco, "data_inicio");
-                String dataTermino = extrairCampo(bloco, "data_termino");
-                String situacao = decodificarUnicode(extrairCampo(bloco, "situacao"));
-                String mun = decodificarUnicode(extrairCampo(bloco, "municipio"));
-                String siglaUf = extrairCampo(bloco, "UF");
-                String proponente = decodificarUnicode(extrairCampo(bloco, "proponente"));
-                String resumo = decodificarUnicode(extrairCampo(bloco, "resumo")).replaceAll("\\s+", " ").trim();
+                // Divide cada objeto de projeto retornado em _embedded.projetos
+                String[] blocos = json.split("\\{\"PRONAC\":");
+                for (int i = 1; i < blocos.length; i++) {
+                    String bloco = "{\"PRONAC\":" + blocos[i];
+                    String pronac = extrairCampo(bloco, "PRONAC");
+                    String nome = decodificarUnicode(extrairCampo(bloco, "nome"));
+                    String segmento = decodificarUnicode(extrairCampo(bloco, "segmento"));
+                    String dataInicio = extrairCampo(bloco, "data_inicio");
+                    String dataTermino = extrairCampo(bloco, "data_termino");
+                    String situacao = decodificarUnicode(extrairCampo(bloco, "situacao"));
+                    String mun = decodificarUnicode(extrairCampo(bloco, "municipio"));
+                    String siglaUf = extrairCampo(bloco, "UF");
+                    String proponente = decodificarUnicode(extrairCampo(bloco, "proponente"));
+                    String resumo = decodificarUnicode(extrairCampo(bloco, "resumo")).replaceAll("\\s+", " ").trim();
 
-                projetos.add(new ProjetoCulturalMinC(
-                        pronac, nome, segmento, dataInicio, dataTermino, situacao, mun, siglaUf, proponente, resumo
-                ));
-            }
-            if (!projetos.isEmpty()) {
-                List<ProjetoCulturalMinC> imutavel = Collections.unmodifiableList(projetos);
-                cacheEventos7Dias.put(chaveCache, CacheEntry.criarComTtl(imutavel, TTL_CACHE_EVENTOS));
-                return imutavel;
+                    projetos.add(new ProjetoCulturalMinC(
+                            pronac, nome, segmento, dataInicio, dataTermino, situacao, mun, siglaUf, proponente, resumo
+                    ));
+                }
             }
         } catch (Exception e) {
             System.err.println("Erro ao consultar API do Ministério da Cultura (SALIC): " + e.getMessage());
         }
-        return projetos;
+        List<ProjetoCulturalMinC> imutavel = Collections.unmodifiableList(projetos);
+        CacheEntry<List<ProjetoCulturalMinC>> salvo = CacheDiscoJsonFatores.salvar(
+                "eventos_minc", chaveCache, imutavel, TTL_CACHE_EVENTOS, !obteveSucessoHttp);
+        cacheEventos7Dias.put(chaveCache, salvo);
+        return imutavel;
     }
 
     private String extrairCampo(String json, String campo) {

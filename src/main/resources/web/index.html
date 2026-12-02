@@ -1,0 +1,1185 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sazonalisei — Balcão Simples &amp; Assistente</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="theme-light">
+  <div class="app-shell">
+    <!-- TOPBAR NATURAL E DIRETA -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <div>
+          <strong class="brand-title">Sazonalisei</strong>
+          <small class="brand-sub">Comércio Local &amp; Gestão Sazonal</small>
+        </div>
+      </div>
+
+      <button id="btnClimaPill" class="clima-pill" type="button" title="Clique para ver localização, clima, eventos e alertas no chat">
+        <span id="climaPillTexto">Carregando local e clima...</span>
+      </button>
+
+      <div class="topbar-actions">
+        <button id="btnSomenteChatBot" class="btn-soft btn-sm" type="button" title="Esconder menu lateral e usar apenas o ChatBot">
+          <svg class="ico-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span id="lblSomenteChat">Somente ChatBot</span>
+        </button>
+        <button id="btnToggleFonte" class="btn-soft btn-sm" type="button" title="Aumentar tamanho das letras">
+          <span>A+</span> <span class="hide-sm">Letra</span>
+        </button>
+        <button id="btnToggleVozAuto" class="btn-soft btn-sm" type="button" title="Ler respostas da IA em voz alta">
+          <span id="icoVozAuto">
+            <svg class="ico-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          </span>
+          <span class="hide-sm">Voz</span>
+        </button>
+        <button id="btnToggleTema" class="btn-soft btn-sm" type="button" title="Alternar tema claro e escuro">
+          <span id="icoTema">
+            <svg class="ico-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </span>
+          <span class="hide-sm">Tema</span>
+        </button>
+        <button id="btnAbrirChat" class="btn-primary btn-sm" type="button">
+          Assistente <span id="badgeBandeja" class="nav-badge hidden">0</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <!-- MENU LATERAL -->
+      <nav class="sidebar" aria-label="Menu principal">
+        <button class="nav-btn active" data-view="chatbot" type="button">
+          <span class="nav-ico"><svg class="ico-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><span>Assistente IA</span>
+          <span id="badgeBandejaSidebar" class="nav-badge hidden">0</span>
+        </button>
+        <button class="nav-btn" data-view="inicio" type="button">
+          <span class="nav-ico"><svg class="ico-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></span><span>Início</span>
+        </button>
+        <button class="nav-btn" data-view="vender" type="button">
+          <span class="nav-ico"><svg class="ico-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6"/></svg></span><span>Vender</span>
+        </button>
+        <button class="nav-btn" data-view="estoque" type="button">
+          <span class="nav-ico"><svg class="ico-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></span><span>Estoque</span>
+        </button>
+        <button class="nav-btn" data-view="pessoas" type="button">
+          <span class="nav-ico"><svg class="ico-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span><span>Pessoas</span>
+        </button>
+        <button class="nav-btn" data-view="financeiro" type="button">
+          <span class="nav-ico"><svg class="ico-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg></span><span>Financeiro</span>
+        </button>
+        <button class="nav-btn" data-view="analise" type="button">
+          <span class="nav-ico"><svg class="ico-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span><span>Análise Avançada</span>
+        </button>
+        <button class="nav-btn" data-view="ajustes" type="button">
+          <span class="nav-ico"><svg class="ico-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span><span>Ajustes</span>
+        </button>
+      </nav>
+
+      <!-- CONTEUDO PRINCIPAL -->
+      <main class="main-content">
+
+        <!-- 0. ASSISTENTE IA (TELA INICIAL PADRAO + MODO SOMENTE CHATBOT + CONTAINER DA BANDEJA) -->
+        <section id="view-chatbot" class="view active">
+          <div class="chat-workspace">
+            <div class="chat-main-col">
+
+              <!-- AVATAR ANIMADO DA IA COM STATUS E FEICOES -->
+              <div class="avatar-card">
+                <div id="iaAvatarBox" class="avatar-box avatar-idle" aria-live="polite">
+                  <svg id="iaAvatarSvg" class="avatar-svg" viewBox="0 0 100 100" role="img" aria-label="Avatar do assistente">
+                    <!-- Ondas de voz / escuta -->
+                    <g class="avatar-voice-waves" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                      <path d="M12 42 Q6 50 12 58" />
+                      <path d="M88 42 Q94 50 88 58" />
+                    </g>
+                    <!-- Cabeca -->
+                    <g class="avatar-head">
+                      <circle cx="50" cy="52" r="31" fill="#f7e2cc" stroke="#3c332c" stroke-width="2.4" />
+                      <!-- Cabelo natural -->
+                      <path d="M21 46 C22 25, 42 18, 56 20 C72 22, 79 34, 79 46 C72 34, 60 32, 46 33 C34 34, 26 39, 21 46 Z" fill="#3c332c" />
+                      <!-- Sobrancelhas com expressao -->
+                      <path class="avatar-brow avatar-brow-left" d="M33 41 Q38 38 43 41" fill="none" stroke="#3c332c" stroke-width="2.4" stroke-linecap="round" />
+                      <path class="avatar-brow avatar-brow-right" d="M57 41 Q62 38 67 41" fill="none" stroke="#3c332c" stroke-width="2.4" stroke-linecap="round" />
+                      <!-- Olhos -->
+                      <ellipse class="avatar-eye" cx="38" cy="49" rx="3.2" ry="3.8" fill="#231f1c" />
+                      <ellipse class="avatar-eye" cx="62" cy="49" rx="3.2" ry="3.8" fill="#231f1c" />
+                      <circle cx="39" cy="47.8" r="1" fill="#ffffff" />
+                      <circle cx="63" cy="47.8" r="1" fill="#ffffff" />
+                      <!-- Bochechas sutis -->
+                      <circle cx="30" cy="57" r="3.6" fill="#e89b84" opacity="0.45" />
+                      <circle cx="70" cy="57" r="3.6" fill="#e89b84" opacity="0.45" />
+                      <!-- Boca expressiva -->
+                      <path id="avatarMouth" class="avatar-mouth" d="M41 64 Q50 70 59 64" fill="none" stroke="#3c332c" stroke-width="2.6" stroke-linecap="round" />
+                    </g>
+                    <!-- Pontos de pensamento -->
+                    <g class="avatar-think-dots" fill="#c2592c">
+                      <circle class="avatar-dot-1" cx="76" cy="20" r="3" />
+                      <circle class="avatar-dot-2" cx="84" cy="14" r="3.5" />
+                      <circle class="avatar-dot-3" cx="92" cy="9" r="2.6" />
+                    </g>
+                  </svg>
+                </div>
+
+                <div class="avatar-meta">
+                  <div class="avatar-title-row">
+                    <strong>Atendente Virtual</strong>
+                    <span id="avatarProvedorBadge" class="provider-pill">Carregando IA...</span>
+                  </div>
+                  <p id="avatarStatusTexto" class="avatar-status-text">Pronto para ajudar com vendas, estoque, fotos e finanças.</p>
+                </div>
+              </div>
+
+              <!-- PEQUENO RESUMO INICIAL (RECOLHIDO PARA DEIXAR O CHAT LIMPO) -->
+              <div id="resumoInicialBox" class="resumo-inicial-card">
+                <div class="resumo-head" id="btnToggleResumo">
+                  <div class="resumo-head-title">
+                    <h2 id="resumoSaudacao">Resumo de Hoje na Loja</h2>
+                    <small id="resumoLinhaCompacta" class="status-text"></small>
+                  </div>
+                  <div class="inline-actions">
+                    <button id="btnAtualizarResumoChat" class="btn-soft btn-sm" type="button">Atualizar</button>
+                    <span id="lblToggleResumo" class="status-text">Ver detalhes</span>
+                  </div>
+                </div>
+
+                <div id="resumoInicialConteudo" class="hidden">
+                  <div class="resumo-grid">
+                    <div class="resumo-tile">
+                      <strong>Localização Atual</strong>
+                      <div id="resumoLocalizacao">Consultando localização...</div>
+                    </div>
+                    <div class="resumo-tile">
+                      <strong>Temperatura &amp; Rio</strong>
+                      <div id="resumoClimaAtual">Carregando clima...</div>
+                    </div>
+                    <div class="resumo-tile">
+                      <strong>Movimento de Hoje</strong>
+                      <div id="resumoCaixaHoje">Carregando vendas...</div>
+                    </div>
+                  </div>
+
+                  <div id="resumoPrevisaoStrip" class="forecast-strip" aria-label="Previsão dos próximos dias"></div>
+
+                  <div id="resumoEventosMini" class="events-mini-list"></div>
+                  <div id="resumoAlertasMini" class="events-mini-list"></div>
+                </div>
+              </div>
+
+              <!-- PAINEL PRINCIPAL DE CONVERSA COM BANDEJA INTERNA -->
+              <div class="chat-panel">
+                <div class="chat-quick-chips">
+                  <button class="chip-btn" data-prompt="Qual a minha localização atual, temperatura de hoje e previsão dos próximos dias?" type="button">Local &amp; Previsão</button>
+                  <button class="chip-btn" data-prompt="Quais os eventos próximos com endereço e distância da loja?" type="button">Eventos próximos</button>
+                  <button class="chip-btn" data-prompt="Me dê um resumo direto do financeiro, lucro líquido e contas em aberto." type="button">Resumo financeiro</button>
+                  <button class="chip-btn" data-prompt="O que está faltando ou perto de vencer no estoque?" type="button">Estoque crítico</button>
+                  <button class="chip-btn" id="chipLerFotoNota" type="button">Ler nota por foto</button>
+                </div>
+
+                <div id="chatMensagens" class="chat-messages"></div>
+
+                <!-- PREVIEW DE IMAGEM ANTES DE ENVIAR -->
+                <div id="chatPreviewImagem" class="image-preview-box hidden">
+                  <img id="imgPreviewThumb" alt="Pré-visualização da foto selecionada" />
+                  <div class="image-preview-actions">
+                    <strong>O que fazer com esta foto?</strong>
+                    <div class="image-mode-buttons">
+                      <button class="btn-primary btn-sm" data-img-modo="nota_compra" type="button">Ler Nota de Compra</button>
+                      <button class="btn-soft btn-sm" data-img-modo="cadastrar_produto" type="button">Cadastrar Produto</button>
+                      <button class="btn-soft btn-sm" data-img-modo="anotacao_venda" type="button">Ler Anotação de Venda</button>
+                      <button class="btn-danger-soft btn-sm" id="btnCancelarImagem" type="button">Cancelar</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- ENTRADA MULTIMODAL -->
+                <div class="chat-input-area">
+                  <textarea id="chatInput" rows="2" placeholder="Escreva aqui ou fale... Ex.: vendi 2 cartelas de ovo no Pix, ou quem eu estou devendo?"></textarea>
+                  <div class="chat-controls">
+                    <input id="inputFotoChat" type="file" accept="image/*" capture="environment" class="hidden" />
+                    <button id="btnFotoChat" class="btn-soft" type="button" title="Tirar foto ou escolher imagem">Foto</button>
+                    <button id="btnVozChat" class="btn-soft" type="button" title="Falar pelo microfone">Falar</button>
+                    <button id="btnPararAudio" class="btn-danger-soft hidden" type="button" title="Parar leitura de áudio imediatamente">Parar áudio</button>
+                    <button id="btnEnviarChat" class="btn-primary" type="button">Enviar</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 1. INICIO -->
+        <section id="view-inicio" class="view">
+          <div class="view-header">
+            <div>
+              <h1>Visão Geral da Loja</h1>
+              <p class="subtitle">Números principais do seu comércio em poucos segundos.</p>
+            </div>
+            <div class="header-cta-group">
+              <button id="btnIrVender" class="btn-success btn-lg" type="button">+ Nova Venda</button>
+              <button id="btnFotoRapidaInicio" class="btn-soft btn-lg" type="button">Ler Nota por Foto</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+            <article class="kpi-card">
+              <span class="kpi-label">Vendas Hoje</span>
+              <strong id="kpiFatHoje" class="kpi-val">R$ 0,00</strong>
+              <small id="kpiFat30d" class="kpi-foot">Últimos 30 dias: R$ 0,00</small>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Lucro Real (30 dias)</span>
+              <strong id="kpiLucro30d" class="kpi-val text-success">R$ 0,00</strong>
+              <small id="kpiPerdas30d" class="kpi-foot">Perdas: R$ 0,00</small>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Atenção no Estoque</span>
+              <strong id="kpiAlertasEstoque" class="kpi-val">0</strong>
+              <small id="kpiTotalProdutos" class="kpi-foot">0 produtos no catálogo</small>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Local, Clima &amp; Rio</span>
+              <strong id="kpiClimaTitulo" class="kpi-val-sm">Carregando...</strong>
+              <small id="kpiClimaImpacto" class="kpi-foot">Consultando previsão local...</small>
+            </article>
+          </div>
+
+          <div class="section-card">
+            <div class="section-title-row">
+              <h2>Alertas e Oportunidades Agora</h2>
+              <button class="btn-soft btn-sm" id="btnAtualizarInicio" type="button">Atualizar</button>
+            </div>
+            <div id="listaAlertasInicio" class="alerts-grid"></div>
+          </div>
+
+          <div class="section-card">
+            <div class="section-title-row">
+              <div>
+                <h2>Movimento do Período</h2>
+                <span id="iniMetaPeriodoBadge" class="meta-period-badge">Último dia registrado: --</span>
+              </div>
+              <button class="btn-soft btn-sm" id="btnExplicarGraficoIA" type="button">Explicar com IA</button>
+            </div>
+            <div class="filter-bar">
+              <div class="filter-group">
+                <button class="pill" data-ini-periodo="7d" type="button">7d</button>
+                <button class="pill active" data-ini-periodo="30d" type="button">30d</button>
+                <button class="pill" data-ini-periodo="90d" type="button">90d</button>
+                <button class="pill" data-ini-periodo="tudo" type="button">Tudo</button>
+              </div>
+              <div class="filter-group">
+                <label class="status-text" for="iniDataIni">De</label>
+                <input id="iniDataIni" class="input-md" type="date" />
+                <label class="status-text" for="iniDataFim">Até</label>
+                <input id="iniDataFim" class="input-md" type="date" />
+                <select id="iniFiltroClima" class="input-md" aria-label="Filtrar por clima">
+                  <option value="TODOS">Clima: Todos</option>
+                  <option value="QUENTE">Calor</option>
+                  <option value="CHUVOSO">Chuvoso</option>
+                  <option value="AMENO">Ameno</option>
+                </select>
+                <select id="iniFiltroRio" class="input-md" aria-label="Filtrar por nível do rio">
+                  <option value="TODOS">Rio: Todos</option>
+                  <option value="NORMAL">Normal</option>
+                  <option value="CHEIA">Cheia</option>
+                  <option value="SECA">Seca</option>
+                </select>
+                <button id="btnAplicarFiltrosInicio" class="btn-primary btn-sm" type="button">Aplicar</button>
+              </div>
+            </div>
+            <div class="chart-box">
+              <canvas id="graficoMovimento"></canvas>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. VENDER (PDV DE BALCAO LIMPO) -->
+        <section id="view-vender" class="view">
+          <div class="pdv-topbar">
+            <div>
+              <h1>Caixa &amp; Venda Rápida</h1>
+              <p class="subtitle">Pesquise por nome, sigla (<code>&gt;oba</code>, <code>o.b.a</code>) ou <code>3*oba</code> e pressione Enter.</p>
+            </div>
+            <div class="header-cta-group">
+              <button id="btnDitarVenda" class="btn-soft" type="button">Ditar Venda</button>
+              <button id="btnVendaRapida" class="btn-warning" type="button">Venda Avulsa</button>
+            </div>
+          </div>
+
+          <div id="pdvVozStatus" class="pdv-voice-banner hidden">
+            <span id="pdvVozTexto"></span>
+            <button id="btnFecharVozBanner" class="btn-soft btn-sm" type="button">OK</button>
+          </div>
+
+          <div class="pdv-layout">
+            <div class="pdv-catalogo">
+              <div class="pdv-search-bar">
+                <input id="buscaProdutoPdv" class="input-lg" type="search" autocomplete="off" placeholder="Buscar produto, sigla (>oba) ou qtd*sigla (2*oba) + Enter..." />
+                <span class="pdv-search-hint">Enter adiciona</span>
+              </div>
+              <div id="gradeProdutosPdv" class="product-grid"></div>
+            </div>
+
+            <aside class="pdv-carrinho section-card">
+              <div class="pdv-cupom-head">
+                <h2>Cupom Atual</h2>
+                <span id="qtdItensCupom" class="status-pill status-ok">0 itens</span>
+              </div>
+
+              <label class="field-label" for="selectClientePdv">Cliente <kbd class="kbd-hint">F4</kbd></label>
+              <select id="selectClientePdv" class="input-md">
+                <option value="">Consumidor Final (Balcão)</option>
+              </select>
+
+              <div id="listaItensCarrinho" class="cart-items">
+                <p class="empty-msg">Clique em um produto ao lado ou pesquise por sigla e tecle Enter.</p>
+              </div>
+
+              <div class="cart-total-box">
+                <span>Total a cobrar</span>
+                <strong id="totalCarrinhoPdv">R$ 0,00</strong>
+              </div>
+
+              <div class="pay-methods">
+                <button class="pay-btn active" data-forma="PIX" type="button">Pix</button>
+                <button class="pay-btn" data-forma="DINHEIRO" type="button">Dinheiro</button>
+                <button class="pay-btn" data-forma="CARTAO" type="button">Cartão</button>
+                <button class="pay-btn" data-forma="FIADO" type="button">Fiado</button>
+              </div>
+
+              <div id="boxTrocoDinheiro" class="troco-box hidden">
+                <label class="field-label" for="inputValorRecebido">Valor recebido em dinheiro</label>
+                <input id="inputValorRecebido" class="input-md" type="number" step="0.01" min="0" placeholder="Ex: 50.00" />
+                <p class="troco-resultado">Troco: <strong id="valorTrocoPdv">R$ 0,00</strong></p>
+              </div>
+
+              <details class="pdv-split-details">
+                <summary>Dividir pagamento (ex.: Pix + Dinheiro)</summary>
+                <div class="pdv-split-row">
+                  <select id="splitFormaPdv" class="input-md">
+                    <option value="PIX">Pix</option>
+                    <option value="DINHEIRO">Dinheiro</option>
+                    <option value="CARTAO">Cartão</option>
+                    <option value="FIADO">Fiado</option>
+                  </select>
+                  <input id="splitValorPdv" class="input-md" type="number" step="0.01" min="0.01" placeholder="Valor R$" />
+                  <button id="btnAdicionarPagParcial" class="btn-soft btn-sm" type="button">+ Parte</button>
+                </div>
+                <div id="listaPagamentosParciais" class="cards-list"></div>
+              </details>
+
+              <div class="cart-actions">
+                <button id="btnFinalizarVenda" class="btn-success btn-xl full-width" type="button">Finalizar Venda (F2)</button>
+                <button id="btnLimparCarrinho" class="btn-soft full-width" type="button">Limpar cupom (Esc)</button>
+              </div>
+
+              <div class="pdv-shortcut-bar">
+                <span><kbd>Enter</kbd> Adicionar</span>
+                <span><kbd>F2</kbd> Finalizar</span>
+                <span><kbd>F4</kbd> Cliente</span>
+                <span><kbd>Esc</kbd> Limpar busca</span>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- 3. ESTOQUE & PRODUTOS COMPLETO -->
+        <section id="view-estoque" class="view">
+          <div class="view-header">
+            <div>
+              <h1>Estoque, Produtos &amp; Rastreio</h1>
+              <p class="subtitle">Cadastro completo (Físico, Digital, Kits, Imagens e Unidades), lotes FIFO e cadeia de notas.</p>
+            </div>
+            <div class="header-cta-group">
+              <button id="btnNovoProdutoModal" class="btn-primary btn-lg" type="button">+ Novo Produto</button>
+              <button id="btnNovaCompraModal" class="btn-success btn-lg" type="button">Entrada de Compra</button>
+              <button id="btnFotoNotaEstoque" class="btn-soft btn-lg" type="button">Ler Nota por Foto</button>
+            </div>
+          </div>
+
+          <div class="filter-pills" style="margin-bottom:14px;">
+            <button class="pill active" data-subest="PRODUTOS" type="button">Produtos &amp; Galeria</button>
+            <button class="pill" data-subest="LOTES" type="button">Lotes FIFO &amp; Validades</button>
+            <button class="pill" data-subest="KITS" type="button">Conjuntos (Kits)</button>
+            <button class="pill" data-subest="UNIDADES" type="button">Unidades de Medida</button>
+            <button class="pill" data-subest="RASTREIO" type="button">Rastreio Completo de Notas</button>
+          </div>
+
+          <div id="subest-produtos">
+            <div id="estoqueKpiStrip" class="stock-kpi-strip"></div>
+            <div class="toolbar-row">
+              <input id="buscaEstoque" class="input-lg" type="search" placeholder="Filtrar produto por nome ou sigla (>oba, o.b.a)..." />
+              <div class="inline-actions">
+                <select id="ordemEstoque" class="input-md" style="width:auto;" aria-label="Ordenar estoque">
+                  <option value="URGENCIA">Ordenar: Atenção / Validade</option>
+                  <option value="MENOR_SALDO">Menor Saldo</option>
+                  <option value="MAIOR_SALDO">Maior Saldo</option>
+                  <option value="MAIOR_VALOR">Maior Valor em Estoque</option>
+                  <option value="NOME_AZ">Nome (A–Z)</option>
+                </select>
+                <div class="filter-pills">
+                  <button class="pill active" data-est-modo="TABELA" type="button">Tabela</button>
+                  <button class="pill" data-est-modo="CARDS" type="button">Cartões</button>
+                </div>
+              </div>
+            </div>
+            <div class="filter-pills" style="margin-bottom:12px;">
+              <button class="pill active" data-filtro-est="TODOS" type="button">Todos</button>
+              <button class="pill" data-filtro-est="ATENCAO" type="button">Atenção</button>
+              <button class="pill" data-filtro-est="CRITICO" type="button">Crítico</button>
+            </div>
+            <div id="listaEstoqueCards" class="cards-list"></div>
+          </div>
+
+          <div id="subest-lotes" class="hidden">
+            <div class="section-card">
+              <h2>Lotes Ativos (Ordem FIFO)</h2>
+              <div id="listaLotesFifo" class="cards-list"></div>
+            </div>
+          </div>
+
+          <div id="subest-kits" class="hidden">
+            <div class="section-card">
+              <div class="section-title-row">
+                <h2>Conjuntos &amp; Kits Cadastrados</h2>
+                <button id="btnNovoKitModal" class="btn-primary btn-sm" type="button">+ Novo Kit</button>
+              </div>
+              <div id="listaKitsEstoque" class="cards-list"></div>
+            </div>
+          </div>
+
+          <div id="subest-unidades" class="hidden">
+            <div class="section-card">
+              <h2>Cadastrar Unidade de Medida</h2>
+              <div class="two-col">
+                <div>
+                  <label class="field-label" for="umSigla">Sigla (ex.: UN, KG, CX, FD)</label>
+                  <input id="umSigla" class="input-md" maxlength="10" placeholder="FD" />
+                </div>
+                <div>
+                  <label class="field-label" for="umNome">Nome completo</label>
+                  <input id="umNome" class="input-md" placeholder="Fardo" />
+                </div>
+              </div>
+              <label class="field-label" for="umDesc">Descrição (opcional)</label>
+              <input id="umDesc" class="input-md" placeholder="Fardo fechado com 12 unidades" />
+              <div class="inline-actions save-bar">
+                <button id="btnSalvarUnidade" class="btn-success btn-sm" type="button">Salvar Unidade</button>
+              </div>
+            </div>
+            <div class="section-card">
+              <h2>Unidades Disponíveis</h2>
+              <div id="listaUnidadesEstoque" class="cards-list"></div>
+            </div>
+          </div>
+
+          <div id="subest-rastreio" class="hidden">
+            <div class="vinculos-split">
+              <div class="section-card">
+                <h2>Notas Lançadas</h2>
+                <input id="buscaRastreioEst" class="input-md" type="search" placeholder="Filtrar nota por #ID ou pessoa..." style="margin-bottom:10px;" />
+                <div id="listaNotasRastreioEst" class="cards-list"></div>
+              </div>
+              <div class="section-card">
+                <h2>Cadeia Completa: Origem -> Venda -> Devolução -> Perda -> Ressarcimento</h2>
+                <div id="painelRastreioEst">
+                  <p class="subtitle">Selecione uma nota ao lado para visualizar todos os vínculos da cadeia.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. PESSOAS (CLIENTES & FORNECEDORES) -->
+        <section id="view-pessoas" class="view">
+          <div class="view-header">
+            <div>
+              <h1>Clientes &amp; Fornecedores</h1>
+              <p class="subtitle">Cadastre com apenas o nome e acompanhe compras ou fiado.</p>
+            </div>
+            <button id="btnNovaPessoaModal" class="btn-primary btn-lg" type="button">+ Nova Pessoa</button>
+          </div>
+
+          <div class="toolbar-row">
+            <input id="buscaPessoa" class="input-lg" type="search" placeholder="Procurar por nome, sigla ou CPF/CNPJ..." />
+            <div class="filter-pills">
+              <button class="pill active" data-filtro-pes="TODOS" type="button">Todos</button>
+              <button class="pill" data-filtro-pes="CLIENTE" type="button">Clientes</button>
+              <button class="pill" data-filtro-pes="FORNECEDOR" type="button">Fornecedores</button>
+            </div>
+          </div>
+
+          <div id="listaPessoasCards" class="cards-list"></div>
+        </section>
+
+        <!-- 5. FINANCEIRO REAL, RASTREAMENTO DE VINCULOS DE NOTAS & EVENTOS -->
+        <section id="view-financeiro" class="view">
+          <div class="view-header">
+            <div>
+              <h1>Financeiro, Vínculos &amp; Clima</h1>
+              <p class="subtitle">Fluxo de caixa, DRE simplificada, rastreio entre notas e previsão de demanda.</p>
+            </div>
+            <div class="filter-pills">
+              <button class="pill active" data-subfin="CAIXA" type="button">Caixa &amp; Lucro (DRE)</button>
+              <button class="pill" data-subfin="VINCULOS" type="button">Rastrear Vínculos de Notas</button>
+              <button class="pill" data-subfin="EVENTOS" type="button">Local, Clima &amp; Eventos</button>
+            </div>
+          </div>
+
+          <!-- SUBVIEW 5.1: CAIXA & LUCRO (DRE) -->
+          <div id="subview-caixa">
+            <div class="dre-grid">
+              <article class="dre-card">
+                <small>Receita Bruta (Vendas)</small>
+                <strong id="finReceitaBruta" class="text-success">R$ 0,00</strong>
+                <small id="finCmvTotal">CMV (Custo): R$ 0,00</small>
+              </article>
+              <article class="dre-card">
+                <small>Lucro Líquido Real</small>
+                <strong id="finLucroLiquido" class="text-success">R$ 0,00</strong>
+                <small id="finMargemPct">Margem: 0,0%</small>
+              </article>
+              <article class="dre-card">
+                <small>Saldo em Caixa (Entradas - Saídas)</small>
+                <strong id="finSaldoCaixa" class="text-info">R$ 0,00</strong>
+                <small id="finEntradasSaidas">Entradas: R$ 0,00 • Saídas: R$ 0,00</small>
+              </article>
+              <article class="dre-card">
+                <small>Contas a Receber vs A Pagar</small>
+                <strong id="finTotalReceber" class="text-warn">R$ 0,00</strong>
+                <small id="finTotalPagar">A pagar: R$ 0,00</small>
+              </article>
+              <article class="dre-card">
+                <small>Compras &amp; Taxas</small>
+                <strong id="finTotalCompras">R$ 0,00</strong>
+                <small id="finTaxasPag">Taxas pagamento: R$ 0,00</small>
+              </article>
+              <article class="dre-card">
+                <small>Perdas &amp; Devoluções</small>
+                <strong id="finTotalPerdas" class="text-danger">R$ 0,00</strong>
+                <small id="finPerdasAbatimento">Elegível abatimento: R$ 0,00</small>
+              </article>
+            </div>
+
+            <div class="section-card">
+              <h2>Recebimentos / Movimentação por Forma de Pagamento</h2>
+              <div id="listaPorFormaPagamento" class="cards-list"></div>
+            </div>
+
+            <div class="section-card">
+              <h2>Contas e Parcelas em Aberto (clique para dar baixa)</h2>
+              <div id="listaTitulosAberto" class="cards-list"></div>
+            </div>
+
+            <div class="section-card">
+              <h2>Últimas Notas Lançadas (clique em Rastrear para ver vínculos)</h2>
+              <div id="listaUltimasNotas" class="cards-list"></div>
+            </div>
+          </div>
+
+          <!-- SUBVIEW 5.2: RASTREAR VINCULOS DE NOTAS -->
+          <div id="subview-vinculos" class="hidden">
+            <div class="toolbar-row">
+              <input id="buscaVinculoNota" class="input-lg" type="search" placeholder="Filtrar nota por #ID, pessoa ou descrição..." />
+              <div class="filter-pills">
+                <button class="pill active" data-filtro-vinc="TODAS" type="button">Todas</button>
+                <button class="pill" data-filtro-vinc="COMPRA" type="button">Compras</button>
+                <button class="pill" data-filtro-vinc="VENDA" type="button">Vendas</button>
+                <button class="pill" data-filtro-vinc="DEVOLUCAO" type="button">Devoluções</button>
+                <button class="pill" data-filtro-vinc="PERDA" type="button">Perdas</button>
+              </div>
+            </div>
+
+            <div class="vinculos-split">
+              <div class="section-card">
+                <h2>Cadeia de Notas</h2>
+                <div id="listaNotasVinculos" class="cards-list"></div>
+              </div>
+
+              <div class="section-card">
+                <h2>Árvore Completa de Vínculos</h2>
+                <div id="painelRastreioVinculos">
+                  <p class="subtitle">Selecione uma nota ao lado para rastrear Origem -> Venda -> Devolução -> Perda -> Ressarcimento.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- SUBVIEW 5.3: LOCAL, CLIMA & EVENTOS -->
+          <div id="subview-eventos" class="hidden">
+            <div class="section-card">
+              <div class="section-title-row">
+                <h2>Localização &amp; Clima Atual</h2>
+                <button class="btn-soft btn-sm" id="btnEstrategiaEventosIA" type="button">O que comprar para os eventos?</button>
+              </div>
+              <p id="evLocalizacaoAtual" class="subtitle"></p>
+              <p id="resumoSazonalDetalhe" class="subtitle"></p>
+              <div id="listaPrevisaoDias" class="forecast-strip"></div>
+            </div>
+            <div class="section-card">
+              <h2>Eventos Sympla &amp; Calendário Regional AM</h2>
+              <div id="listaEventosSazonais" class="cards-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5B. ANALISE AVANCADA DE DADOS -->
+        <section id="view-analise" class="view">
+          <div class="view-header">
+            <div>
+              <h1>Análise Avançada de Dados</h1>
+              <p class="subtitle">Padrões de consumo (geral e isolado), fornecimento e preços, dias úteis/clima/rios e mapeamento de eventos.</p>
+            </div>
+            <div class="filter-pills">
+              <button class="pill active" data-subana="CONSUMO" type="button">Consumo &amp; Clientes</button>
+              <button class="pill" data-subana="FORNECEDORES" type="button">Fornecedores &amp; Preços</button>
+              <button class="pill" data-subana="FATORES" type="button">Dias Úteis, Clima &amp; Rios</button>
+              <button class="pill" data-subana="EVENTOS" type="button">Mapeamento de Eventos</button>
+            </div>
+          </div>
+
+          <!-- SUB-ABA 1: PADROES DE CONSUMO & MAPEAMENTO DE CLIENTES -->
+          <div id="subana-consumo">
+            <div class="filter-bar">
+              <div class="filter-group">
+                <button class="pill" data-ana-periodo="7d" type="button">7d</button>
+                <button class="pill" data-ana-periodo="30d" type="button">30d</button>
+                <button class="pill" data-ana-periodo="90d" type="button">90d</button>
+                <button class="pill active" data-ana-periodo="tudo" type="button">Tudo</button>
+                <label class="status-text" for="anaDataIni">De</label>
+                <input id="anaDataIni" class="input-md" type="date" />
+                <label class="status-text" for="anaDataFim">Até</label>
+                <input id="anaDataFim" class="input-md" type="date" />
+              </div>
+              <div class="filter-group">
+                <select id="anaClimaFiltro" class="input-md" aria-label="Filtrar consumo por clima">
+                  <option value="TODOS">Clima: Todos</option>
+                  <option value="QUENTE">Calor</option>
+                  <option value="CHUVOSO">Chuvoso</option>
+                  <option value="AMENO">Ameno</option>
+                </select>
+                <select id="anaRioFiltro" class="input-md" aria-label="Filtrar consumo por nível do rio">
+                  <option value="TODOS">Rio: Todos</option>
+                  <option value="NORMAL">Normal</option>
+                  <option value="CHEIA">Cheia</option>
+                  <option value="SECA">Seca</option>
+                </select>
+                <select id="anaSelectCliente" class="input-md">
+                  <option value="">Todos os clientes (Visão Geral)</option>
+                </select>
+                <select id="anaFiltroPadraoCli" class="input-md">
+                  <option value="TODOS">Faixa: Todas</option>
+                  <option value="ALTA">Alta Demanda</option>
+                  <option value="MEDIA">Média Demanda</option>
+                  <option value="BAIXA">Baixa Demanda</option>
+                </select>
+                <button id="btnFiltrarConsumo" class="btn-primary btn-sm" type="button">Aplicar</button>
+              </div>
+            </div>
+
+            <div class="dre-grid">
+              <article class="dre-card">
+                <small>Faturamento Analisado</small>
+                <strong id="anaConsFat">R$ 0,00</strong>
+                <small id="anaConsVendas">0 vendas • Ticket: R$ 0,00</small>
+              </article>
+              <article class="dre-card">
+                <small>Clientes por Padrão</small>
+                <strong id="anaConsDistCli">0A / 0M / 0B</strong>
+                <small id="anaConsCriterio">Alta / Média / Baixa</small>
+              </article>
+              <article class="dre-card">
+                <small>Média Diária &amp; Melhor Dia</small>
+                <strong id="anaConsMediaDia">R$ 0,00</strong>
+                <small id="anaConsMelhorDia">Melhor dia: -</small>
+              </article>
+              <article class="dre-card">
+                <small>Produtos em Alta</small>
+                <strong id="anaConsProdsAlta">0</strong>
+                <small id="anaConsItensTotal">0 itens vendidos</small>
+              </article>
+            </div>
+
+            <div class="section-card">
+              <div class="section-title-row">
+                <div>
+                  <h2>Padrão Semanal de Consumo (Baixa / Média / Alta)</h2>
+                  <span id="anaConsMetaBadge" class="meta-period-badge">Último dia registrado: --</span>
+                </div>
+                <button id="btnChatConsumo" class="btn-soft btn-sm" type="button">Explicar Padrões no Chat</button>
+              </div>
+              <div class="chart-box">
+                <canvas id="graficoConsumoSemanal"></canvas>
+              </div>
+            </div>
+
+            <div class="charts-two-col">
+              <div class="section-card">
+                <h2>Evolução Diária no Período (até último registro)</h2>
+                <div class="chart-box-sm">
+                  <canvas id="graficoConsumoDiario"></canvas>
+                </div>
+              </div>
+              <div class="section-card">
+                <h2>Composição de Clientes (Alta / Média / Baixa)</h2>
+                <div class="chart-box-sm">
+                  <canvas id="graficoConsumoFaixas"></canvas>
+                </div>
+              </div>
+            </div>
+
+            <div class="vinculos-split">
+              <div class="section-card">
+                <h2>Clientes Isolados (clique para inspecionar e mapear)</h2>
+                <div id="anaListaClientes" class="cards-list"></div>
+              </div>
+
+              <div class="section-card">
+                <h2>Perfil Isolado &amp; Mapeamento do Cliente</h2>
+                <div id="anaClienteIsoladoBox">
+                  <p class="subtitle">Selecione um cliente ao lado para analisar o consumo isolado e personalizar o mapeamento.</p>
+                </div>
+                <div id="anaGraficoClienteWrap" class="hidden chart-box-sm" style="margin-top:12px;">
+                  <canvas id="graficoClienteIsolado"></canvas>
+                </div>
+                <hr class="sep" />
+                <div id="anaFormMapCliente" class="hidden">
+                  <h3>Salvar Mapeamento de Consumo</h3>
+                  <input id="mapCliId" type="hidden" />
+                  <div class="two-col">
+                    <div>
+                      <label class="field-label" for="mapCliPublico">Público-Alvo / Segmento</label>
+                      <input id="mapCliPublico" class="input-md" type="text" placeholder="Ex.: Famílias, Revenda, Lanchonete" />
+                    </div>
+                    <div>
+                      <label class="field-label" for="mapCliFaixa">Faixa de Consumo</label>
+                      <select id="mapCliFaixa" class="input-md">
+                        <option value="AUTO">Automático (pelo histórico)</option>
+                        <option value="ALTA">Alta (Manual)</option>
+                        <option value="MEDIA">Média (Manual)</option>
+                        <option value="BAIXA">Baixa (Manual)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="two-col">
+                    <div>
+                      <label class="field-label" for="mapCliClima">Sensibilidade Clima</label>
+                      <select id="mapCliClima" class="input-md">
+                        <option value="AUTO">Automático</option>
+                        <option value="QUENTE">Compra mais no Calor</option>
+                        <option value="CHUVOSO">Compra mais na Chuva</option>
+                        <option value="ESTAVEL">Estável</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="field-label" for="mapCliRio">Sensibilidade Rio</label>
+                      <select id="mapCliRio" class="input-md">
+                        <option value="AUTO">Automático</option>
+                        <option value="SECA">Antecipa na Seca</option>
+                        <option value="CHEIA">Compra em Cheia</option>
+                        <option value="ESTAVEL">Estável</option>
+                      </select>
+                    </div>
+                  </div>
+                  <label class="field-label" for="mapCliProds">Produtos Preferidos</label>
+                  <input id="mapCliProds" class="input-md" type="text" placeholder="Ex.: Cartela de Ovos, Água Mineral" />
+                  <label class="field-label" for="mapCliDias">Dias / Turnos Preferidos</label>
+                  <input id="mapCliDias" class="input-md" type="text" placeholder="Ex.: 5º dia útil e sábados" />
+                  <label class="field-label" for="mapCliObs">Observações</label>
+                  <input id="mapCliObs" class="input-md" type="text" placeholder="Notas sobre frequência ou crédito" />
+                  <div class="save-bar">
+                    <button id="btnSalvarMapCliente" class="btn-success" type="button">Salvar Mapeamento do Cliente</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="section-card">
+              <h2>Produtos Classificados por Padrão (Alta, Média e Baixa)</h2>
+              <div id="anaListaProdutosPadrao" class="cards-list"></div>
+            </div>
+          </div>
+
+          <!-- SUB-ABA 2: PADROES DE FORNECIMENTO, PRECOS & QUALIDADE -->
+          <div id="subana-fornecedores" class="hidden">
+            <div class="filter-bar">
+              <div class="filter-group">
+                <select id="anaFiltroFornProd" class="input-md">
+                  <option value="">Todos os produtos comprados</option>
+                </select>
+                <label class="status-text" for="anaFornIni">De</label>
+                <input id="anaFornIni" class="input-md" type="date" />
+                <label class="status-text" for="anaFornFim">Até</label>
+                <input id="anaFornFim" class="input-md" type="date" />
+                <select id="anaFornClima" class="input-md" aria-label="Filtrar fornecedores por clima">
+                  <option value="TODOS">Clima: Todos</option>
+                  <option value="QUENTE">Calor</option>
+                  <option value="CHUVOSO">Chuvoso</option>
+                  <option value="AMENO">Ameno</option>
+                </select>
+                <select id="anaFornRio" class="input-md" aria-label="Filtrar fornecedores por nível do rio">
+                  <option value="TODOS">Rio: Todos</option>
+                  <option value="NORMAL">Normal</option>
+                  <option value="CHEIA">Cheia</option>
+                  <option value="SECA">Seca</option>
+                </select>
+                <button id="btnAtualizarFornecimento" class="btn-primary btn-sm" type="button">Aplicar</button>
+              </div>
+              <button id="btnChatFornecedores" class="btn-soft btn-sm" type="button">Perguntar ao Chat sobre Fornecedores</button>
+            </div>
+
+            <div id="anaCardCampeaoForn" class="resumo-inicial-card"></div>
+            <div id="anaAlertasDiversificacao" class="events-mini-list"></div>
+
+            <div class="charts-two-col">
+              <div class="section-card">
+                <h2>Ranking Score Custo-Benefício (0–100)</h2>
+                <div class="chart-box-sm">
+                  <canvas id="graficoFornRanking"></canvas>
+                </div>
+              </div>
+              <div class="section-card">
+                <h2>Comparativo Preço × Qualidade × Margem FIFO</h2>
+                <div class="chart-box-sm">
+                  <canvas id="graficoFornComparativo"></canvas>
+                </div>
+              </div>
+            </div>
+
+            <div class="charts-two-col">
+              <div class="section-card">
+                <h2>Matriz Qualidade × Margem FIFO (Bolha = Investido)</h2>
+                <div class="chart-box-sm">
+                  <canvas id="graficoFornMatriz"></canvas>
+                </div>
+              </div>
+              <div class="section-card">
+                <h2>Participação nas Compras (Volume R$)</h2>
+                <div class="chart-box-sm">
+                  <canvas id="graficoFornParticipacao"></canvas>
+                </div>
+              </div>
+            </div>
+
+            <div class="section-card">
+              <h2>Flutuação de Preços de Compra por Fornecedor</h2>
+              <div class="chart-box">
+                <canvas id="graficoFlutuacaoPrecos"></canvas>
+              </div>
+            </div>
+
+            <div class="section-card">
+              <h2>Ranking Detalhado de Fornecedores (Custo-Benefício, Qualidade, Margem FIFO &amp; Por Quê)</h2>
+              <div id="anaListaFornecedores" class="cards-list"></div>
+            </div>
+
+            <div class="section-card">
+              <h2>Comparativo Direto por Produto (Cheia vs Seca)</h2>
+              <div id="anaComparativoProdutoForn" class="cards-list"></div>
+            </div>
+          </div>
+
+          <!-- SUB-ABA 3: FATORES EXTERNOS, DIAS UTEIS, CLIMA & RIOS -->
+          <div id="subana-fatores" class="hidden">
+            <div class="filter-bar">
+              <div class="filter-group">
+                <label class="status-text" for="anaFatIni">De</label>
+                <input id="anaFatIni" class="input-md" type="date" />
+                <label class="status-text" for="anaFatFim">Até</label>
+                <input id="anaFatFim" class="input-md" type="date" />
+                <select id="anaFatClima" class="input-md">
+                  <option value="TODOS">Clima: Todos</option>
+                  <option value="QUENTE">Calor</option>
+                  <option value="CHUVOSO">Chuvoso</option>
+                  <option value="AMENO">Ameno</option>
+                </select>
+                <select id="anaFatRio" class="input-md">
+                  <option value="TODOS">Rio: Todos</option>
+                  <option value="NORMAL">Normal</option>
+                  <option value="CHEIA">Cheia</option>
+                  <option value="SECA">Seca</option>
+                </select>
+                <button id="btnFiltrarFatores" class="btn-primary btn-sm" type="button">Aplicar</button>
+              </div>
+              <div class="inline-actions">
+                <div id="anaContextoHojeStrip" class="status-text">Carregando cenário externo...</div>
+                <button id="btnChatFatores" class="btn-soft btn-sm" type="button">Explicar Impacto no Chat</button>
+              </div>
+            </div>
+
+            <div class="section-card">
+              <h2>Alertas Preditivos em 3 Etapas</h2>
+              <div id="anaAlertas3Etapas" class="alerts-grid"></div>
+            </div>
+
+            <div class="section-card">
+              <h2>Desempenho: 5º Dia Útil × Dia Útil Comum × Fim de Semana × Feriados × Eventos</h2>
+              <div class="chart-box">
+                <canvas id="graficoTiposDia"></canvas>
+              </div>
+              <div id="anaListaTiposDia" class="cards-list" style="margin-top:12px;"></div>
+            </div>
+
+            <div class="eixos-grid">
+              <article class="section-card">
+                <h3>Eixo Clima</h3>
+                <div id="anaEixoClima" class="cards-list"></div>
+              </article>
+              <article class="section-card">
+                <h3>Eixo Chuva</h3>
+                <div id="anaEixoChuva" class="cards-list"></div>
+              </article>
+              <article class="section-card">
+                <h3>Eixo Nível dos Rios</h3>
+                <div id="anaEixoRio" class="cards-list"></div>
+              </article>
+              <article class="section-card">
+                <h3>Faixas de Temperatura</h3>
+                <div id="anaEixoTemp" class="cards-list"></div>
+              </article>
+              <article class="section-card">
+                <h3>Intensidade de Eventos</h3>
+                <div id="anaEixoEventos" class="cards-list"></div>
+              </article>
+            </div>
+          </div>
+
+          <!-- SUB-ABA 4: MAPEAMENTO DE EVENTOS, CLIMA PREVISTO & PRODUTOS INDICADOS -->
+          <div id="subana-eventos" class="hidden">
+            <div class="filter-bar">
+              <input id="anaBuscaEvento" class="input-md" style="flex:1;min-width:220px;" type="search" placeholder="Filtrar evento por nome, público-alvo ou bairro..." />
+              <div class="filter-pills">
+                <button class="pill active" data-ev-fonte="TODOS" type="button">Todos</button>
+                <button class="pill" data-ev-fonte="SYMPLA" type="button">Sympla</button>
+                <button class="pill" data-ev-fonte="REGIONAL" type="button">Regionais</button>
+                <button class="pill" data-ev-fonte="PROPRIO" type="button">Meus Eventos</button>
+              </div>
+              <div class="inline-actions">
+                <button id="btnNovoEventoMap" class="btn-success btn-sm" type="button">+ Mapear Evento</button>
+                <button id="btnChatEventos" class="btn-soft btn-sm" type="button">Sugestão IA</button>
+              </div>
+            </div>
+
+            <div class="vinculos-split">
+              <div class="section-card">
+                <h2>Eventos (Sympla, MinC, Calendário AM &amp; Próprios)</h2>
+                <div id="anaListaEventosMap" class="cards-list"></div>
+              </div>
+
+              <div class="section-card">
+                <div class="section-title-row">
+                  <h2>Clima Previsto, Público-Alvo &amp; Produtos Indicados</h2>
+                  <button id="btnEditarEventoAtual" class="btn-soft btn-sm hidden" type="button">Editar Mapeamento</button>
+                </div>
+                <div id="anaDetalheEventoMap">
+                  <p class="subtitle">Selecione um evento ao lado para ver clima previsto, nível dos rios, público-alvo e ranking de produtos indicados.</p>
+                </div>
+
+                <div id="anaFormEventoMap" class="hidden">
+                  <hr class="sep" />
+                  <h3 id="anaFormEventoTitulo">Mapear Evento Sazonal</h3>
+                  <input id="mapEvId" type="hidden" />
+                  <input id="mapEvChave" type="hidden" />
+                  <label class="field-label" for="mapEvNome">Nome do Evento</label>
+                  <input id="mapEvNome" class="input-md" type="text" placeholder="Ex.: Feira do Bairro / Festival de Parintins" />
+                  <div class="two-col">
+                    <div>
+                      <label class="field-label" for="mapEvTipo">Tipo</label>
+                      <select id="mapEvTipo" class="input-md">
+                        <option value="CULTURAL">Cultural / Festival</option>
+                        <option value="LOCAL_COMERCIO">Promoção Local do Comércio</option>
+                        <option value="RELIGIOSO">Religioso</option>
+                        <option value="FERIADO_NACIONAL">Feriado</option>
+                        <option value="PRIVADO_SYMPLA">Evento Sympla</option>
+                        <option value="CLIMATICO_LOGISTICO">Climático / Logístico</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="field-label" for="mapEvData">Data Prevista</label>
+                      <input id="mapEvData" class="input-md" type="date" />
+                    </div>
+                  </div>
+                  <div class="two-col">
+                    <div>
+                      <label class="field-label" for="mapEvPublico">Público-Alvo</label>
+                      <input id="mapEvPublico" class="input-md" type="text" placeholder="Ex.: Famílias, Jovens e Turistas" />
+                    </div>
+                    <div>
+                      <label class="field-label" for="mapEvPublicoQtd">Público Estimado</label>
+                      <input id="mapEvPublicoQtd" class="input-md" type="number" min="10" value="500" />
+                    </div>
+                  </div>
+                  <div class="two-col">
+                    <div>
+                      <label class="field-label" for="mapEvLocal">Local / Arena</label>
+                      <input id="mapEvLocal" class="input-md" type="text" placeholder="Ex.: Centro / Praça" />
+                    </div>
+                    <div>
+                      <label class="field-label" for="mapEvBairro">Bairro</label>
+                      <input id="mapEvBairro" class="input-md" type="text" placeholder="Ex.: Flores / Centro" />
+                    </div>
+                  </div>
+                  <label class="field-label" for="mapEvProdutos">Produtos Indicados Manualmente (opcional)</label>
+                  <input id="mapEvProdutos" class="input-md" type="text" placeholder="Ex.: Água Mineral, Cartela de Ovos, Gelo" />
+                  <label class="field-label" for="mapEvObs">Observações</label>
+                  <input id="mapEvObs" class="input-md" type="text" placeholder="Estratégia ou horários de pico" />
+                  <div class="inline-actions save-bar">
+                    <button id="btnSalvarEventoMap" class="btn-success" type="button">Salvar Evento no Banco</button>
+                    <button id="btnCancelarEventoMap" class="btn-soft" type="button">Cancelar</button>
+                    <button id="btnExcluirEventoMap" class="btn-danger-soft hidden" type="button">Excluir</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. AJUSTES & INTEGRACOES -->
+        <section id="view-ajustes" class="view">
+          <div class="view-header">
+            <div>
+              <h1>Ajustes &amp; Conexões</h1>
+              <p class="subtitle">Aparência, leitura em voz alta e chaves das inteligências artificiais.</p>
+            </div>
+          </div>
+
+          <div class="settings-grid">
+            <article class="section-card">
+              <h2>Aparência &amp; Facilidade de Uso</h2>
+              <label class="field-label" for="selectTemaConfig">Tema da tela</label>
+              <select id="selectTemaConfig" class="input-md">
+                <option value="light">Claro Natural</option>
+                <option value="clima">Automático pelo Clima da Região</option>
+                <option value="dark">Modo Escuro</option>
+              </select>
+
+              <div class="switch-row">
+                <span>Letra Grande (A+)</span>
+                <input id="chkLetraGrande" type="checkbox" />
+              </div>
+              <div class="switch-row">
+                <span>Ler respostas da IA em voz alta</span>
+                <input id="chkVozAuto" type="checkbox" />
+              </div>
+
+              <div class="two-col">
+                <div>
+                  <label class="field-label" for="cfgCidade">Cidade</label>
+                  <input id="cfgCidade" class="input-md" type="text" value="Manaus" />
+                </div>
+                <div>
+                  <label class="field-label" for="cfgUf">UF</label>
+                  <input id="cfgUf" class="input-md" type="text" value="AM" maxlength="2" />
+                </div>
+              </div>
+            </article>
+
+            <article class="section-card">
+              <h2>Inteligência Artificial Principal</h2>
+              <label class="field-label" for="cfgProvedor">Qual IA usar primeiro</label>
+              <select id="cfgProvedor" class="input-md">
+                <option value="gemini">Google Gemini (Texto, Voz e Foto)</option>
+                <option value="japiim">Japiim Bemol / Open WebUI (Texto, Voz e Foto)</option>
+              </select>
+              <label class="field-label" for="cfgFailover">Reserva automática (Failover)</label>
+              <input id="cfgFailover" class="input-md" type="text" value="gemini,japiim" />
+
+              <hr class="sep" />
+              <h3>Google Gemini</h3>
+              <label class="field-label" for="cfgGeminiChave">Chave Gemini (AQ... / AIza...)</label>
+              <input id="cfgGeminiChave" class="input-md" type="password" placeholder="Deixe em branco para manter a atual" />
+              <label class="field-label" for="cfgGeminiModelo">Modelo Gemini</label>
+              <input id="cfgGeminiModelo" class="input-md" type="text" value="gemini-3-flash-preview" />
+              <div class="inline-actions">
+                <button class="btn-soft" id="btnTestarGemini" type="button">Testar Gemini</button>
+                <span id="statusGemini" class="status-text"></span>
+              </div>
+            </article>
+
+            <article class="section-card">
+              <h2>Japiim Bemol (Open WebUI)</h2>
+              <label class="field-label" for="cfgJapiimUrl">Endereço do servidor Japiim</label>
+              <input id="cfgJapiimUrl" class="input-md" type="url" value="https://japiim.com.br" />
+              <label class="field-label" for="cfgJapiimChave">Chave API Japiim (sk-...)</label>
+              <input id="cfgJapiimChave" class="input-md" type="password" placeholder="Deixe em branco para manter a atual" />
+              <label class="field-label" for="cfgJapiimModelo">Modelo no Japiim</label>
+              <div class="inline-actions">
+                <select id="cfgJapiimModelo" class="input-md">
+                  <option value="">Automático (escolher melhor disponível)</option>
+                </select>
+                <button class="btn-soft" id="btnBuscarModelosJapiim" type="button">Buscar Modelos</button>
+              </div>
+              <div class="inline-actions">
+                <button class="btn-soft" id="btnTestarJapiim" type="button">Testar Japiim</button>
+                <span id="statusJapiim" class="status-text"></span>
+              </div>
+
+              <hr class="sep" />
+              <h3>Sympla Eventos (s_token)</h3>
+              <label class="field-label" for="cfgSymplaToken">Token Sympla</label>
+              <input id="cfgSymplaToken" class="input-md" type="password" placeholder="Deixe em branco para manter o atual" />
+              <div class="inline-actions">
+                <button class="btn-soft" id="btnTestarSympla" type="button">Testar Sympla</button>
+                <span id="statusSympla" class="status-text"></span>
+              </div>
+            </article>
+
+            <article class="section-card">
+              <h2>Conexão com Banco de Dados</h2>
+              <p id="statusBancoResumo" class="status-text">Verificando conexão...</p>
+              <label class="field-label" for="cfgBancoModo">Modo de Banco</label>
+              <select id="cfgBancoModo" class="input-md">
+                <option value="auto">Automático (MySQL se disponível, senão H2 local)</option>
+                <option value="h2">H2 Embarcado Local (./data/sazonalisei)</option>
+                <option value="mysql">MySQL 8.0 Externo</option>
+              </select>
+              <label class="field-label" for="cfgBancoUrl">URL JDBC (opcional no MySQL)</label>
+              <input id="cfgBancoUrl" class="input-md" type="text" placeholder="jdbc:mysql://127.0.0.1:3306/sazonalisei?serverTimezone=America/Manaus" />
+              <div class="two-col">
+                <div>
+                  <label class="field-label" for="cfgBancoUser">Usuário</label>
+                  <input id="cfgBancoUser" class="input-md" type="text" placeholder="root" />
+                </div>
+                <div>
+                  <label class="field-label" for="cfgBancoSenha">Senha</label>
+                  <input id="cfgBancoSenha" class="input-md" type="password" placeholder="Manter atual" />
+                </div>
+              </div>
+              <div class="inline-actions save-bar">
+                <button class="btn-primary btn-sm" id="btnSalvarBanco" type="button">Conectar / Aplicar Banco</button>
+                <button class="btn-soft btn-sm" id="btnAtualizarStatusBanco" type="button">Testar Conexão</button>
+              </div>
+            </article>
+          </div>
+
+          <div class="save-bar">
+            <button id="btnSalvarAjustes" class="btn-success btn-xl" type="button">Salvar Todas as Configurações</button>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- MODAL GENERICO LIMPO -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h2 id="modalTitulo">Ação</h2>
+        <button id="btnFecharModal" class="btn-soft btn-sm" type="button">✕</button>
+      </div>
+      <div id="modalCorpo" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script src="/icons.js"></script>
+  <script src="/charts.js"></script>
+  <script src="/media.js"></script>
+  <script src="/chat.js"></script>
+  <script src="/analise.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

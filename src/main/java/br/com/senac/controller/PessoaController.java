@@ -293,10 +293,25 @@ public class PessoaController {
 
         for (Nota n : notas) {
             Map<String, Object> nMap = new LinkedHashMap<>();
+            String tipoClasse = n.getClass().getSimpleName();
+            String tipoAmigavel = switch (tipoClasse) {
+                case "NotaCompra" -> "Compra";
+                case "NotaVenda" -> "Venda";
+                case "NotaDevolucao" -> "Devolução";
+                case "NotaPerda" -> "Perda";
+                default -> tipoClasse;
+            };
+            String dataFmt = n.getDataGerada() != null
+                    ? n.getDataGerada().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+                    : "";
+            nMap.put("id", n.getId());
             nMap.put("idNota", n.getId());
-            nMap.put("tipoNota", n.getClass().getSimpleName());
+            nMap.put("tipo", tipoAmigavel);
+            nMap.put("tipoNota", tipoClasse);
+            nMap.put("data", dataFmt);
             nMap.put("dataGerada", n.getDataGerada() != null ? n.getDataGerada().toString() : "");
             nMap.put("descricao", n.getDescricao());
+            nMap.put("qtdItens", n.getItens() != null ? n.getItens().size() : 0);
             nMap.put("valorBruto", n.getValorBruto());
             nMap.put("descontoGlobal", n.getDescontoGlobal());
             BigDecimal vTotal = n.getValorTotal();

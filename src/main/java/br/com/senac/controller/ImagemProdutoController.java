@@ -28,9 +28,9 @@ public class ImagemProdutoController {
     public RespostaEndpoint<ProdutoImagem> adicionarImagemArquivo(Long idProduto, File arquivo, boolean isPrincipal) {
         try {
             ProdutoImagem pi = imagemProdutoService.salvarImagemArquivo(idProduto, arquivo, isPrincipal);
-            return RespostaEndpoint.ok(RotaSistema.PRODUTO_IMAGEM_ADICIONAR, "Imagem física adicionada com sucesso ao produto.", pi);
+            return RespostaEndpoint.ok(RotaSistema.PRODUCE_IMAGEM_ADICIONAR, "Imagem física adicionada com sucesso ao produto.", pi);
         } catch (Exception e) {
-            return RespostaEndpoint.erro(RotaSistema.PRODUTO_IMAGEM_ADICIONAR.getCaminhoRota(), e.getMessage());
+            return RespostaEndpoint.erro(RotaSistema.PRODUCE_IMAGEM_ADICIONAR.getCaminhoRota(), e.getMessage());
         }
     }
 
@@ -40,9 +40,9 @@ public class ImagemProdutoController {
     public RespostaEndpoint<ProdutoImagem> adicionarImagemBase64(Long idProduto, String nomeOriginal, String base64Payload, boolean isPrincipal) {
         try {
             ProdutoImagem pi = imagemProdutoService.salvarImagemBase64(idProduto, nomeOriginal, base64Payload, isPrincipal);
-            return RespostaEndpoint.ok(RotaSistema.PRODUTO_IMAGEM_ADICIONAR, "Imagem Base64 gravada com sucesso no storage e banco.", pi);
+            return RespostaEndpoint.ok(RotaSistema.PRODUCE_IMAGEM_ADICIONAR, "Imagem Base64 gravada com sucesso no storage e banco.", pi);
         } catch (Exception e) {
-            return RespostaEndpoint.erro(RotaSistema.PRODUTO_IMAGEM_ADICIONAR.getCaminhoRota(), e.getMessage());
+            return RespostaEndpoint.erro(RotaSistema.PRODUCE_IMAGEM_ADICIONAR.getCaminhoRota(), e.getMessage());
         }
     }
 
@@ -52,9 +52,9 @@ public class ImagemProdutoController {
     public RespostaEndpoint<ProdutoImagem> adicionarImagemBytes(Long idProduto, String nomeOriginal, byte[] bytes, boolean isPrincipal, Integer ordem) {
         try {
             ProdutoImagem pi = imagemProdutoService.salvarImagem(idProduto, nomeOriginal, bytes, isPrincipal, ordem);
-            return RespostaEndpoint.ok(RotaSistema.PRODUTO_IMAGEM_ADICIONAR, "Imagem binária persistida com sucesso.", pi);
+            return RespostaEndpoint.ok(RotaSistema.PRODUCE_IMAGEM_ADICIONAR, "Imagem binária persistida com sucesso.", pi);
         } catch (Exception e) {
-            return RespostaEndpoint.erro(RotaSistema.PRODUTO_IMAGEM_ADICIONAR.getCaminhoRota(), e.getMessage());
+            return RespostaEndpoint.erro(RotaSistema.PRODUCE_IMAGEM_ADICIONAR.getCaminhoRota(), e.getMessage());
         }
     }
 

@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "nota_pagamento")
 @Inheritance(strategy = InheritanceType.SINGLE_TABLE)
-@DiscriminatorColumn(name = "modo_pagamento", discriminatorType = DiscriminatorType.INTEGER, columnDefinition = "TINYINT")
+@DiscriminatorColumn(name = "modo_pagamento", discriminatorType = DiscriminatorType.INTEGER)
 public abstract class NotaPagamento implements Serializable, RegraPagamento {
 
     private static final long serialVersionUID = 1L;

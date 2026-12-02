@@ -1,8 +1,11 @@
 package br.com.senac.integracao.calendario;
 
+import br.com.senac.integracao.cache.CacheDiscoJsonFatores;
+import br.com.senac.integracao.cache.CacheEntry;
 import br.com.senac.integracao.geolocalizacao.Coordenada;
 import br.com.senac.interfaces.ProvedorFatorExterno;
 import br.com.senac.repository.modal.nota.VinculoFatorExternoNota;
+import com.fasterxml.jackson.core.type.TypeReference;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -24,9 +27,11 @@ import java.util.regex.Pattern;
 
 public class CalendarioService implements ProvedorFatorExterno {
 
+    private static final Duration TTL_CACHE_CALENDARIO = Duration.ofHours(12);
+
     private final HttpClient httpClient;
-    // Cache anual por "ANO|CIDADE|UF" para evitar chamadas repetidas à BrasilAPI durante o ano
-    private final Map<String, List<DiaNaoUtil>> cacheAnualFeriados = new ConcurrentHashMap<>();
+    // Cache em memória (12h) + JSON em disco por "ANO|CIDADE|UF" antes de qualquer chamada à BrasilAPI
+    private final Map<String, CacheEntry<List<DiaNaoUtil>>> cacheAnualFeriados = new ConcurrentHashMap<>();
 
     public CalendarioService() {
         this.httpClient = HttpClient.newBuilder()
@@ -36,14 +41,28 @@ public class CalendarioService implements ProvedorFatorExterno {
 
     /**
      * Lista todos os Feriados (Nacionais, Estaduais e Municipais) e Pontos Facultativos
-     * do ano com base na cidade/UF da coordenada informada (com cache anual em memória).
+     * do ano com base na cidade/UF da coordenada informada (valida primeiro o cache JSON de 12h).
      */
     public List<DiaNaoUtil> listarFeriadosEPontosFacultativos(int ano, Coordenada coordenada) {
         String cidade = coordenada.cidade().isBlank() ? "Manaus" : coordenada.cidade().trim();
         String uf = coordenada.uf().isBlank() ? "AM" : coordenada.uf().trim().toUpperCase(Locale.ROOT);
         String chaveCache = ano + "|" + cidade.toLowerCase(Locale.ROOT) + "|" + uf;
 
-        return cacheAnualFeriados.computeIfAbsent(chaveCache, k -> carregarFeriadosDoAno(ano, cidade, uf));
+        CacheEntry<List<DiaNaoUtil>> emMem = cacheAnualFeriados.get(chaveCache);
+        if (emMem != null && emMem.isValido()) {
+            return emMem.dados();
+        }
+        var emDisco = CacheDiscoJsonFatores.lerSeValido("calendario", chaveCache, new TypeReference<List<DiaNaoUtil>>() {});
+        if (emDisco.isPresent()) {
+            cacheAnualFeriados.put(chaveCache, emDisco.get());
+            return emDisco.get().dados();
+        }
+
+        List<DiaNaoUtil> carregados = carregarFeriadosDoAno(ano, cidade, uf);
+        CacheEntry<List<DiaNaoUtil>> salvo = CacheDiscoJsonFatores.salvar(
+                "calendario", chaveCache, carregados, TTL_CACHE_CALENDARIO, false);
+        cacheAnualFeriados.put(chaveCache, salvo);
+        return carregados;
     }
 
     private List<DiaNaoUtil> carregarFeriadosDoAno(int ano, String cidade, String uf) {

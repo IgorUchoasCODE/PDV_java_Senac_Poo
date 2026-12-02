@@ -62,6 +62,22 @@ public final class ManualInstrucoesIA {
         return sb.toString();
     }
 
+    /**
+     * Gera um resumo compacto do formato JSON de acoes e das rotas principais,
+     * ideal para provedores OpenAI-compativeis/Open WebUI quando o payload de 85 tools e rejeitado.
+     */
+    public static String gerarResumoCompactoParaJson() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Quando nao puder chamar tools nativamente, responda SOMENTE em JSON valido no formato:\n")
+          .append("{\"mensagem\": \"resumo curto e amigavel para o comerciante\", \"acoes\": [{\"rota\": \"NOME_DA_ROTA\", \"parametros\": {}}]}\n")
+          .append("Rotas disponiveis:\n");
+        for (RotaSistema r : RotaSistema.values()) {
+            if (r == RotaSistema.SISTEMA_RESETAR_BANCO_RESTRITO) continue;
+            sb.append("- ").append(r.name()).append(": ").append(r.getDescricaoOperacao()).append("\n");
+        }
+        return sb.toString();
+    }
+
     @SuppressWarnings("unchecked")
     private static void appendRota(StringBuilder sb, RotaSistema r) {
         GeminiToolRegistry.NivelRiscoOperacao risco = GeminiToolRegistry.classificarRisco(r);

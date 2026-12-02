@@ -10,7 +10,13 @@ import java.util.Properties;
 public class ConfigIA {
 
     private String provedor = "gemini";
-    private String provedoresFailover = "gemini,groq,openrouter,cerebras,mistral,openai";
+    private String provedoresFailover = "gemini,japiim";
+
+    // Provedor Japiim (Bemol - Open WebUI)
+    private String japiimUrl = "https://japiim.com.br";
+    private String japiimModelo = "";
+    private String japiimChave = "";
+    private int japiimTimeoutSegundos = 60;
 
     // Provedor Local / OpenAI compatível
     private String openaiUrl = "http://localhost:11434/v1";
@@ -55,6 +61,15 @@ public class ConfigIA {
         }
         provedor = valor(p, "ia.provedor", provedor);
         provedoresFailover = valor(p, "ia.provedores.failover", provedoresFailover);
+
+        japiimUrl = valor(p, "ia.japiim.url", japiimUrl);
+        japiimModelo = valor(p, "ia.japiim.modelo", japiimModelo);
+        japiimChave = valor(p, "ia.japiim.chave", japiimChave);
+        try {
+            japiimTimeoutSegundos = Integer.parseInt(valor(p, "ia.japiim.timeout.segundos", String.valueOf(japiimTimeoutSegundos)));
+        } catch (NumberFormatException ignored) {
+        }
+
         openaiUrl = valor(p, "ia.openai.url", openaiUrl);
         openaiModelo = valor(p, "ia.openai.modelo", openaiModelo);
         openaiChave = valor(p, "ia.openai.chave", openaiChave);
@@ -81,6 +96,22 @@ public class ConfigIA {
         String env = System.getenv("IA_PROVEDOR");
         if (env != null && !env.isBlank()) {
             provedor = env.trim();
+        }
+        String envFailover = System.getenv("IA_FAILOVER");
+        if (envFailover != null && !envFailover.isBlank()) {
+            provedoresFailover = envFailover.trim();
+        }
+        String envJapiimUrl = System.getenv("JAPIIM_BASE_URL");
+        if (envJapiimUrl != null && !envJapiimUrl.isBlank()) {
+            japiimUrl = envJapiimUrl.trim();
+        }
+        String envJapiimModelo = System.getenv("JAPIIM_MODEL");
+        if (envJapiimModelo != null && !envJapiimModelo.isBlank()) {
+            japiimModelo = envJapiimModelo.trim();
+        }
+        String envJapiimChave = System.getenv("JAPIIM_API_KEY");
+        if (envJapiimChave != null && !envJapiimChave.isBlank()) {
+            japiimChave = envJapiimChave.trim();
         }
     }
 
@@ -201,6 +232,39 @@ public class ConfigIA {
         if (mistralChave != null) this.mistralChave = mistralChave.trim();
     }
 
+    public String getJapiimUrl() {
+        String u = japiimUrl != null ? japiimUrl.trim() : "https://japiim.com.br";
+        return u.endsWith("/") ? u.substring(0, u.length() - 1) : u;
+    }
+
+    public void setJapiimUrl(String japiimUrl) {
+        if (japiimUrl != null && !japiimUrl.isBlank()) this.japiimUrl = japiimUrl.trim();
+    }
+
+    public String getJapiimModelo() {
+        return japiimModelo != null ? japiimModelo : "";
+    }
+
+    public void setJapiimModelo(String japiimModelo) {
+        this.japiimModelo = japiimModelo != null ? japiimModelo.trim() : "";
+    }
+
+    public String getJapiimChave() {
+        return japiimChave != null ? japiimChave : "";
+    }
+
+    public void setJapiimChave(String japiimChave) {
+        if (japiimChave != null) this.japiimChave = japiimChave.trim();
+    }
+
+    public int getJapiimTimeoutSegundos() {
+        return japiimTimeoutSegundos;
+    }
+
+    public void setJapiimTimeoutSegundos(int japiimTimeoutSegundos) {
+        if (japiimTimeoutSegundos > 0) this.japiimTimeoutSegundos = japiimTimeoutSegundos;
+    }
+
     public synchronized void salvarEmArquivo() {
         try {
             File dir = new File("config");
@@ -213,16 +277,25 @@ public class ConfigIA {
                 }
             }
             p.setProperty("ia.provedor", provedor != null ? provedor : "gemini");
-            p.setProperty("ia.provedores.failover", provedoresFailover != null ? provedoresFailover : "gemini,groq,openrouter");
+            p.setProperty("ia.provedores.failover", provedoresFailover != null ? provedoresFailover : "gemini,japiim");
+            p.setProperty("ia.japiim.url", getJapiimUrl());
+            p.setProperty("ia.japiim.modelo", getJapiimModelo());
+            p.setProperty("ia.japiim.chave", getJapiimChave());
+            p.setProperty("ia.japiim.timeout.segundos", String.valueOf(japiimTimeoutSegundos));
             p.setProperty("ia.openai.url", openaiUrl != null ? openaiUrl : "");
             p.setProperty("ia.openai.modelo", openaiModelo != null ? openaiModelo : "");
             p.setProperty("ia.openai.chave", openaiChave != null ? openaiChave : "");
+            p.setProperty("ia.openai2.url", openai2Url != null ? openai2Url : "");
+            p.setProperty("ia.openai2.modelo", openai2Modelo != null ? openai2Modelo : "");
+            p.setProperty("ia.openai2.chave", openai2Chave != null ? openai2Chave : "");
             p.setProperty("ia.groq.chave", groqChave != null ? groqChave : "");
             p.setProperty("ia.groq.modelo", groqModelo != null ? groqModelo : "");
             p.setProperty("ia.openrouter.chave", openrouterChave != null ? openrouterChave : "");
             p.setProperty("ia.openrouter.modelo", openrouterModelo != null ? openrouterModelo : "");
             p.setProperty("ia.cerebras.chave", cerebrasChave != null ? cerebrasChave : "");
+            p.setProperty("ia.cerebras.modelo", cerebrasModelo != null ? cerebrasModelo : "");
             p.setProperty("ia.mistral.chave", mistralChave != null ? mistralChave : "");
+            p.setProperty("ia.mistral.modelo", mistralModelo != null ? mistralModelo : "");
             try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
                 p.store(out, "Configuracoes Provedores IA Sazonalisei ERP");
             }

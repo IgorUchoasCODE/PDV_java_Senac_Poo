@@ -45,12 +45,17 @@ public class Um implements Serializable, Mensuravel {
         if (quantidade == null || quantidade.compareTo(BigDecimal.ZERO) <= 0) {
             return false;
         }
-
+        if (this.base == null || this.base.compareTo(BigDecimal.ZERO) <= 0) {
+            return true;
+        }
+        // Quando base <= 1 (ex.: UN=1, KG=0.001), valida o multiplo minimo de fracionamento.
+        // Quando base > 1 (ex.: G=1000 para preco de referencia a cada 1000g), permite qualquer quantidade positiva proporcional.
+        if (this.base.compareTo(BigDecimal.ONE) > 0) {
+            return true;
+        }
         if (quantidade.compareTo(this.base) < 0) {
             return false;
         }
-
-
         BigDecimal resto = quantidade.remainder(this.base);
         return resto.compareTo(BigDecimal.ZERO) == 0;
     }
@@ -59,9 +64,14 @@ public class Um implements Serializable, Mensuravel {
     public BigDecimal calcularValorProporcional(BigDecimal valorCustoUnitario, BigDecimal quantidade) {
         if (!isQuantidadeValida(quantidade)) {
             throw new IllegalArgumentException(
-                    String.format("Quantidade %s é inválida para a unidade %s (Mínimo/Fator: %s)",
+                    String.format("Quantidade %s é inválida para a unidade %s (Base/Proporção: %s)",
                             quantidade, this.sigla, this.base)
             );
+        }
+        if (this.base != null && this.base.compareTo(BigDecimal.ONE) > 0) {
+            return valorCustoUnitario
+                    .multiply(quantidade, MoedaContabilBacen.CONTEXTO_BACEN)
+                    .divide(this.base, MoedaContabilBacen.ESCALA_MOEDA_FINAL, MoedaContabilBacen.ARREDONDAMENTO_BACEN);
         }
         return valorCustoUnitario
                 .multiply(quantidade, MoedaContabilBacen.CONTEXTO_BACEN)

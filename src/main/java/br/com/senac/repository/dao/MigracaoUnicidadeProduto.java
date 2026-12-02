@@ -40,10 +40,11 @@ final class MigracaoUnicidadeProduto {
     }
 
     private static void migrar(Connection conn) throws SQLException {
-        boolean h2 = conn.getMetaData().getDatabaseProductName().toLowerCase(Locale.ROOT).contains("h2");
-        List<String> remover = h2 ? restricoesH2SoNome(conn) : indicesMySqlSoNome(conn);
+        String prod = conn.getMetaData().getDatabaseProductName().toLowerCase(Locale.ROOT);
+        boolean h2OuPostgres = prod.contains("h2") || prod.contains("postgres");
+        List<String> remover = h2OuPostgres ? restricoesH2SoNome(conn) : indicesMySqlSoNome(conn);
         for (String nome : remover) {
-            String sql = h2
+            String sql = h2OuPostgres
                     ? "ALTER TABLE " + TABELA + " DROP CONSTRAINT \"" + nome + "\""
                     : "ALTER TABLE " + TABELA + " DROP INDEX `" + nome + "`";
             try (Statement st = conn.createStatement()) {

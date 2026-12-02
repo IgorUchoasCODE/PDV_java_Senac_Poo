@@ -217,7 +217,7 @@ public class EstoqueManage {
                 while (notaVenda.getItens().size() > idxInicioKit) {
                     notaVenda.getItens().remove(notaVenda.getItens().size() - 1);
                 }
-                if (fracionarEmbalagemSuperiorFIFO(produto, restante, new HashSet<>())) {
+                if (fracionarEmbalagemSuperiorFIFO(produto, restante, new HashSet<>(), notaVenda.getDataGerada())) {
                     List<Item<? extends Produto>> novosLotes = notaDAO.buscarTodosLotesComSaldoFIFO(produto.getId());
                     List<Item<? extends Produto>> itensVenda = notaVenda.registrarItensVendaFIFO(novosLotes, restante);
                     for (Item<? extends Produto> iv : itensVenda) {
@@ -232,7 +232,7 @@ public class EstoqueManage {
         }
 
         // Opção 2 para produto simples/folha sem estoque direto: tenta abrir embalagem superior (ex.: Caixa -> Cartela -> Ovo)
-        if (fracionarEmbalagemSuperiorFIFO(produto, restante, new HashSet<>())) {
+        if (fracionarEmbalagemSuperiorFIFO(produto, restante, new HashSet<>(), notaVenda.getDataGerada())) {
             List<Item<? extends Produto>> novosLotes = notaDAO.buscarTodosLotesComSaldoFIFO(produto.getId());
             List<Item<? extends Produto>> itensVenda = notaVenda.registrarItensVendaFIFO(novosLotes, restante);
             for (Item<? extends Produto> iv : itensVenda) {
@@ -252,11 +252,25 @@ public class EstoqueManage {
      * baixando a embalagem pai e gerando lotes filhos com a mesma validade e custo unitário rateado pelo padrão BACEN.
      */
     public boolean fracionarEmbalagemSuperiorFIFO(Produto produtoAlvo, BigDecimal quantidadeNecessaria) {
-        return fracionarEmbalagemSuperiorFIFO(produtoAlvo, quantidadeNecessaria, new HashSet<>());
+        return fracionarEmbalagemSuperiorFIFO(produtoAlvo, quantidadeNecessaria, new HashSet<>(), null);
+    }
+
+    /**
+     * Variante com data histórica opcional para que o fracionamento preserve a linha do tempo de importações em lote.
+     */
+    public boolean fracionarEmbalagemSuperiorFIFO(
+            Produto produtoAlvo,
+            BigDecimal quantidadeNecessaria,
+            LocalDateTime dataReferenciaOpcional) {
+        return fracionarEmbalagemSuperiorFIFO(produtoAlvo, quantidadeNecessaria, new HashSet<>(), dataReferenciaOpcional);
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private boolean fracionarEmbalagemSuperiorFIFO(Produto produtoAlvo, BigDecimal quantidadeNecessaria, Set<Long> visitados) {
+    private boolean fracionarEmbalagemSuperiorFIFO(
+            Produto produtoAlvo,
+            BigDecimal quantidadeNecessaria,
+            Set<Long> visitados,
+            LocalDateTime dataReferenciaOpcional) {
         if (produtoAlvo == null || produtoAlvo.getId() == null || quantidadeNecessaria == null
                 || quantidadeNecessaria.compareTo(BigDecimal.ZERO) <= 0 || !visitados.add(produtoAlvo.getId())) {
             return false;
@@ -281,7 +295,7 @@ public class EstoqueManage {
 
             if (saldoPai.compareTo(qtdPaisParaAbrir) < 0) {
                 BigDecimal faltaPai = qtdPaisParaAbrir.subtract(saldoPai);
-                if (!fracionarEmbalagemSuperiorFIFO(pai, faltaPai, visitados)) {
+                if (!fracionarEmbalagemSuperiorFIFO(pai, faltaPai, visitados, dataReferenciaOpcional)) {
                     continue;
                 }
                 lotesPai = notaDAO.buscarTodosLotesComSaldoFIFO(pai.getId());
@@ -308,11 +322,13 @@ public class EstoqueManage {
                 BigDecimal custoTotalLote = pai.calcularValorProporcional(
                         MoedaContabilBacen.arredondarContabil(lotePai.getValor()), qtdConsumidaLote);
 
+                LocalDateTime dtFrac = dataReferenciaOpcional != null ? dataReferenciaOpcional : LocalDateTime.now();
                 NotaCompra notaFracionamento = new NotaCompra(
                         lotePai.getNota() != null ? lotePai.getNota().getPessoa() : null,
-                        "Fracionamento de embalagem: " + pai.getNome()
+                        "Fracionamento de embalagem: " + pai.getNome(),
+                        dtFrac
                 );
-                notaFracionamento.setDataRecebida(LocalDateTime.now());
+                notaFracionamento.setDataRecebida(dtFrac);
 
                 List<ConjuntoProduto> componentesPai = pai.getItensConjunto();
                 if (componentesPai.size() == 1) {
@@ -322,6 +338,7 @@ public class EstoqueManage {
                             qtdGerada, MoedaContabilBacen.ESCALA_CONTABIL_INTERNA, MoedaContabilBacen.ARREDONDAMENTO_BACEN);
                     Item itemFilho = new Item(unico.getItem(), custoUnitarioFilho, qtdGerada, lotePai.getDataValidade());
                     itemFilho.setQuantidadeDisponivel(qtdGerada);
+                    itemFilho.setData(dtFrac);
                     notaFracionamento.addItem(itemFilho);
                 } else {
                     BigDecimal somaPeso = BigDecimal.ZERO;
@@ -353,6 +370,7 @@ public class EstoqueManage {
                                 qtdGerada, MoedaContabilBacen.ESCALA_CONTABIL_INTERNA, MoedaContabilBacen.ARREDONDAMENTO_BACEN);
                         Item itemFilho = new Item(comp.getItem(), custoUnitarioFilho, qtdGerada, lotePai.getDataValidade());
                         itemFilho.setQuantidadeDisponivel(qtdGerada);
+                        itemFilho.setData(dtFrac);
                         notaFracionamento.addItem(itemFilho);
                     }
                 }

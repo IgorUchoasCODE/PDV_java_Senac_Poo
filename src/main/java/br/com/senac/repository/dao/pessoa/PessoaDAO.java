@@ -255,9 +255,9 @@ public class PessoaDAO implements PadraoDAO<Pessoa, Long> {
             sql.append(") ");
 
             if ("CLIENTE".equalsIgnoreCase(papel)) {
-                sql.append("AND p.is_cliente = 1 ");
+                sql.append("AND p.is_cliente = TRUE ");
             } else if ("FORNECEDOR".equalsIgnoreCase(papel)) {
-                sql.append("AND p.is_fornecedor = 1 ");
+                sql.append("AND p.is_fornecedor = TRUE ");
             }
             sql.append("ORDER BY p.id LIMIT 50");
 

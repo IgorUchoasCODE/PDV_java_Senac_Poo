@@ -67,6 +67,7 @@ public final class ProvedorIAFactory {
     private static ProvedorIA instanciarIndividual(String id, GeminiClientService geminiClient, ConfigIA cfg) {
         return switch (id) {
             case "gemini" -> new GeminiApiProvedor(geminiClient);
+            case "japiim", "bemol", "openwebui" -> new JapiimOpenWebUiProvedor(cfg);
             case "groq" -> new OpenAiCompativelProvedor(
                     "groq",
                     "https://api.groq.com/openai/v1",

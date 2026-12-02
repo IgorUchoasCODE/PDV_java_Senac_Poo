@@ -5,6 +5,9 @@ src/main/resources/META-INF/persistence.xml
 **/META-INF/persistence.xml
 src/main/resources/sympla-secret.properties
 **/sympla-secret.properties
+config/sympla-secret.properties
+config/sympla.properties
+config/*secret*
 config/gemini.properties
 **/gemini.properties
 .env
@@ -64,8 +67,10 @@ out/
 Thumbs.db
 
 config/ia.properties
+config/db.properties
 
 # Cache de Map Tiles e Comprovantes Gerados
 storage/map_tiles/
 storage/map_tiles_topo/
 storage/comprovantes/
+storage/cache_fatores_externos/

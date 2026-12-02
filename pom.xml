@@ -15,6 +15,7 @@
         <hibernate.version>6.4.4.Final</hibernate.version>
         <!-- Versão LTS da linha 8 (8.4.0) ou linha 9 (9.1.0) corrige os alertas de CVE e mantém total suporte ao MySQL 8.0 -->
         <mysql.version>8.4.0</mysql.version>
+        <postgresql.version>42.7.5</postgresql.version>
         <h2.version>2.2.224</h2.version>
         <jackson.version>2.21.4</jackson.version>
         <javafx.version>21.0.6</javafx.version>
@@ -50,6 +51,14 @@
             <version>${mysql.version}</version>
             <!-- Garante o Princípio da Inversão de Dependência (SOLID):
                  bloqueia imports diretos do MySQL no código Java, usando apenas em execução -->
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- 4b. Driver oficial compatível com PostgreSQL -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <version>${postgresql.version}</version>
             <scope>runtime</scope>
         </dependency>
 

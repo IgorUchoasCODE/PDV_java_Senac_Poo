@@ -3,6 +3,7 @@ package br.com.senac.application;
 import br.com.senac.integracao.csv.ImportadorCsvService;
 import br.com.senac.integracao.csv.ResultadoImportacaoCsv;
 import br.com.senac.integracao.csv.TipoImportacaoCsv;
+import br.com.senac.repository.dao.JPAUtil;
 import br.com.senac.service.InicializadorSistemaService;
 
 import java.nio.charset.StandardCharsets;
@@ -11,6 +12,8 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Scanner;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -38,29 +41,66 @@ public class ConsoleResetEIntegracao {
         System.out.println(CIANO + "================================================================================" + RESET);
         logInfo("Console iniciado. Logs técnicos (Hibernate, HikariCP e etapas) habilitados.");
 
+        boolean bancoAcessado = false;
         try (Scanner scanner = new Scanner(System.in, StandardCharsets.UTF_8)) {
             System.out.println("\n" + NEGRITO + AMARELO + "MENU PRINCIPAL:" + RESET);
             System.out.println("  [1] Apagar dados (mantém apenas os dados fundamentais)");
             System.out.println("  [2] Apagar dados e integrar (escolher integração ou sair)");
+            System.out.println("  [3] Apenas integrar dados (sem apagar o banco)");
+            System.out.println("  [4] Analisar/Validar CSV real (dry-run sem alterar o banco)");
             System.out.println("  [0] Sair");
-            System.out.print(NEGRITO + "\nEscolha uma opção [0-2]: " + RESET);
+            System.out.print(NEGRITO + "\nEscolha uma opção [0-4]: " + RESET);
 
             String opcao = scanner.nextLine().trim();
             logInfo("Opção selecionada no menu principal: '" + opcao + "'");
 
             switch (opcao) {
-                case "1" -> confirmarEApagarDados(scanner);
+                case "1" -> bancoAcessado = confirmarEApagarDados(scanner);
                 case "2" -> {
                     if (confirmarEApagarDados(scanner)) {
+                        bancoAcessado = true;
                         escolherEExecutarIntegracao(scanner);
                     }
                 }
+                case "3" -> {
+                    bancoAcessado = true;
+                    escolherEExecutarIntegracao(scanner);
+                }
+                case "4" -> rodarAnaliseCsvDryRun(scanner);
                 case "0", "" -> logInfo("Encerrando console a pedido do usuário.");
                 default -> System.out.println(VERMELHO + "❌ Opção inválida: " + opcao + RESET);
             }
         } catch (Exception e) {
             logErro("Falha não tratada durante a execução do console: " + e.getMessage());
             e.printStackTrace();
+        } finally {
+            if (bancoAcessado) {
+                logInfo("Fechando pool de conexões JPAUtil...");
+                JPAUtil.close();
+            }
+        }
+    }
+
+    private static void exibirBancoAtivo() {
+        Map<String, Object> status = JPAUtil.getStatusConexaoBanco();
+        Object motor = status.getOrDefault("motorNome", "Desconhecido");
+        Object url = status.getOrDefault("urlAtiva", "");
+        Object aviso = status.getOrDefault("aviso", "");
+        logInfo(CIANO + "Banco ativo: " + motor + " (" + url + ")" + RESET);
+        if (aviso != null && !aviso.toString().isBlank()) {
+            System.out.println(AMARELO + "⚠️  Aviso banco: " + aviso + RESET);
+        }
+    }
+
+    private static boolean detectarLayoutClientesPagamentos(Path csvPath) {
+        try (var reader = Files.newBufferedReader(csvPath, StandardCharsets.UTF_8)) {
+            String primeira = reader.readLine();
+            if (primeira == null) return false;
+            String cabecalho = primeira.replace("\uFEFF", "").trim().toLowerCase(Locale.ROOT);
+            return cabecalho.startsWith("atacado;cliente;produto")
+                    || (cabecalho.contains("atacado") && cabecalho.contains("cliente") && cabecalho.contains("lucro"));
+        } catch (Exception e) {
+            return false;
         }
     }
 
@@ -90,6 +130,7 @@ public class ConsoleResetEIntegracao {
         }
 
         long inicio = System.currentTimeMillis();
+        exibirBancoAtivo();
         logInfo("Iniciando InicializadorSistemaService.resetarBancoParaDadosFundamentais...");
         InicializadorSistemaService inicializador = new InicializadorSistemaService();
         inicializador.resetarBancoParaDadosFundamentais(InicializadorSistemaService.TOKEN_CONFIRMACAO_RESET);
@@ -111,11 +152,11 @@ public class ConsoleResetEIntegracao {
         logInfo("Opção selecionada no menu de integração: '" + opcao + "'");
 
         switch (opcao) {
-            case "1" -> rodarIntegracao18M(Paths.get("docs", "testesDadosReais18M.csv"));
+            case "1" -> rodarIntegracao18M(scanner, Paths.get("docs", "testesDadosReais18M.csv"));
             case "2" -> {
                 System.out.print("Informe o caminho do arquivo CSV: ");
                 String caminho = scanner.nextLine().trim().replace("\"", "");
-                rodarIntegracao18M(Paths.get(caminho));
+                rodarIntegracao18M(scanner, Paths.get(caminho));
             }
             case "3" -> rodarImportadorCsvGenerico(scanner);
             case "4" -> {
@@ -124,20 +165,30 @@ public class ConsoleResetEIntegracao {
                 Path pathCsv = caminho.isEmpty()
                         ? Paths.get(System.getProperty("user.home"), "OneDrive", "Documentos", "testesDadosReais18M--1.csv")
                         : Paths.get(caminho);
-                rodarIntegracaoClientesPagamentos(pathCsv);
+                rodarIntegracaoClientesPagamentos(scanner, pathCsv);
             }
             case "0", "" -> logInfo("Encerrando console sem executar integração.");
             default -> System.out.println(VERMELHO + "❌ Opção inválida: " + opcao + RESET);
         }
     }
 
-    private static void rodarIntegracao18M(Path csvPath) throws Exception {
+    private static void rodarIntegracao18M(Scanner scanner, Path csvPath) throws Exception {
         Path absoluto = csvPath.toAbsolutePath().normalize();
         logInfo("Verificando arquivo CSV para IntegrarDadosReais18M: " + absoluto);
         if (!Files.exists(absoluto)) {
             logErro("Arquivo CSV não encontrado: " + absoluto);
             return;
         }
+        if (detectarLayoutClientesPagamentos(absoluto)) {
+            System.out.println(AMARELO + "⚠️  Detectado cabeçalho do formato 'atacado;cliente;produto;...' (18M--1)." + RESET);
+            System.out.print("Redirecionar automaticamente para IntegrarDadosReaisClientesPagamentos [4]? [S/n]: ");
+            String resp = scanner.nextLine().trim();
+            if (resp.isEmpty() || resp.equalsIgnoreCase("s") || resp.equalsIgnoreCase("sim")) {
+                rodarIntegracaoClientesPagamentos(scanner, absoluto);
+                return;
+            }
+        }
+        exibirBancoAtivo();
         long tamanhoBytes = Files.size(absoluto);
         long linhas;
         try (var stream = Files.lines(absoluto, StandardCharsets.UTF_8)) {
@@ -154,20 +205,67 @@ public class ConsoleResetEIntegracao {
         System.out.println(VERDE + "\n" + resumo.formatar() + RESET);
     }
 
-    private static void rodarIntegracaoClientesPagamentos(Path csvPath) throws Exception {
+    private static boolean perguntarAjusteCondicionalLimites(Scanner scanner) {
+        System.out.print("Ativar condicional de ajuste de limites/arredondamento para agregar 100% dos dados? [S/n]: ");
+        String resp = scanner.nextLine().trim();
+        boolean ativo = resp.isEmpty() || resp.equalsIgnoreCase("s") || resp.equalsIgnoreCase("sim") || resp.equalsIgnoreCase("y");
+        logInfo("Condicional de ajuste de limites 100%: " + (ativo ? "ATIVO" : "DESATIVADO (modo estrito)"));
+        return ativo;
+    }
+
+    private static void rodarIntegracaoClientesPagamentos(Scanner scanner, Path csvPath) throws Exception {
         Path absoluto = csvPath.toAbsolutePath().normalize();
         logInfo("Verificando arquivo CSV para IntegrarDadosReaisClientesPagamentos: " + absoluto);
         if (!Files.exists(absoluto)) {
             logErro("Arquivo CSV não encontrado: " + absoluto);
             return;
         }
-        long inicio = System.currentTimeMillis();
+        boolean ajustarLimites = perguntarAjusteCondicionalLimites(scanner);
+        long tamanhoBytes = Files.size(absoluto);
+        long linhas;
+        try (var stream = Files.lines(absoluto, StandardCharsets.UTF_8)) {
+            linhas = stream.count();
+        }
+        exibirBancoAtivo();
+        logInfo(String.format("Arquivo localizado (%d bytes, %d linhas).", tamanhoBytes, linhas));
+
         IntegrarDadosReaisClientesPagamentos script = new IntegrarDadosReaisClientesPagamentos();
-        IntegrarDadosReaisClientesPagamentos.ResumoInjecao resumo = script.executar(absoluto, false);
+        IntegrarDadosReaisClientesPagamentos.DiagnosticoCsv diag = script.analisarCsvSemGravar(absoluto, ajustarLimites);
+        System.out.println(CIANO + "\n" + diag.formatar() + RESET);
+
+        long inicio = System.currentTimeMillis();
+        IntegrarDadosReaisClientesPagamentos.ResumoInjecao resumo = script.executar(absoluto, false, ajustarLimites);
         long duracaoMs = System.currentTimeMillis() - inicio;
 
         logInfo("IntegrarDadosReaisClientesPagamentos finalizado em " + duracaoMs + " ms.");
         System.out.println(VERDE + "\n" + resumo.formatar() + RESET);
+    }
+
+    private static void rodarAnaliseCsvDryRun(Scanner scanner) throws Exception {
+        System.out.print("Informe o caminho do arquivo CSV (Enter para padrão OneDrive/Documentos/testesDadosReais18M--1.csv): ");
+        String caminho = scanner.nextLine().trim().replace("\"", "");
+        Path csvPath = caminho.isEmpty()
+                ? Paths.get(System.getProperty("user.home"), "OneDrive", "Documentos", "testesDadosReais18M--1.csv")
+                : Paths.get(caminho);
+
+        Path absoluto = csvPath.toAbsolutePath().normalize();
+        logInfo("Executando diagnóstico dry-run (sem alterar o banco) em: " + absoluto);
+        if (!Files.exists(absoluto)) {
+            logErro("Arquivo CSV não encontrado: " + absoluto);
+            return;
+        }
+        boolean ajustarLimites = perguntarAjusteCondicionalLimites(scanner);
+        long tamanhoBytes = Files.size(absoluto);
+        long linhas;
+        try (var stream = Files.lines(absoluto, StandardCharsets.UTF_8)) {
+            linhas = stream.count();
+        }
+        exibirBancoAtivo();
+        logInfo(String.format("Arquivo localizado (%d bytes, %d linhas).", tamanhoBytes, linhas));
+
+        IntegrarDadosReaisClientesPagamentos script = new IntegrarDadosReaisClientesPagamentos();
+        IntegrarDadosReaisClientesPagamentos.DiagnosticoCsv diag = script.analisarCsvSemGravar(absoluto, ajustarLimites);
+        System.out.println(VERDE + "\n" + diag.formatar() + RESET);
     }
 
     private static void rodarImportadorCsvGenerico(Scanner scanner) throws Exception {
@@ -196,6 +294,16 @@ public class ConsoleResetEIntegracao {
             logErro("Arquivo CSV não encontrado: " + csvPath);
             return;
         }
+        if (detectarLayoutClientesPagamentos(csvPath)) {
+            System.out.println(AMARELO + "⚠️  Este CSV usa o layout consolidado 'atacado;cliente;produto;...' incompatível com ImportadorCsvService." + RESET);
+            System.out.print("Redirecionar automaticamente para IntegrarDadosReaisClientesPagamentos [4]? [S/n]: ");
+            String resp = scanner.nextLine().trim();
+            if (resp.isEmpty() || resp.equalsIgnoreCase("s") || resp.equalsIgnoreCase("sim")) {
+                rodarIntegracaoClientesPagamentos(scanner, csvPath);
+                return;
+            }
+        }
+        exibirBancoAtivo();
 
         long tamanhoBytes = Files.size(csvPath);
         long linhas;

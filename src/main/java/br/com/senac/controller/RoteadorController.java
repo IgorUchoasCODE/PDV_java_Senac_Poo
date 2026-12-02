@@ -6,6 +6,7 @@ import br.com.senac.repository.modal.pagamento.*;
 import br.com.senac.repository.modal.pessoa.Pessoa;
 import br.com.senac.repository.modal.produto.LinkProdutoDigital;
 import br.com.senac.repository.modal.produto.Produto;
+import br.com.senac.repository.modal.produto.ProdutoFisico;
 import br.com.senac.service.EstoqueManage;
 import br.com.senac.service.InicializadorSistemaService;
 import br.com.senac.service.ManageNotas;
@@ -135,17 +136,26 @@ public class RoteadorController {
                         p.containsKey("base") ? bd(p, "base", "1.000000") : null
                 );
                 case PRODUTO_UNIDADE_EXCLUIR -> produtoController.excluirUnidadeMedida(str(p, "sigla", ""));
-                case PRODUTO_FISICO_CADASTRAR -> produtoController.cadastrarProdutoFisico(
-                        str(p, "nome", null),
-                        str(p, "descricao", ""),
-                        bd(p, "precoVenda", "0.00"),
-                        str(p, "siglaUm", "UN"),
-                        bd(p, "alturaCm", "0.0000"),
-                        bd(p, "larguraCm", "0.0000"),
-                        bd(p, "comprimentoCm", "0.0000"),
-                        bd(p, "pesoBrutoKg", "0.0000"),
-                        bd(p, "pesoLiquidoKg", "0.0000")
-                );
+                case PRODUTO_FISICO_CADASTRAR -> {
+                    ProdutoFisico pf = produtoController.cadastrarProdutoFisico(
+                            str(p, "nome", null),
+                            str(p, "descricao", ""),
+                            bd(p, "precoVenda", "0.00"),
+                            str(p, "siglaUm", "UN"),
+                            bd(p, "alturaCm", "0.0000"),
+                            bd(p, "larguraCm", "0.0000"),
+                            bd(p, "comprimentoCm", "0.0000"),
+                            bd(p, "pesoBrutoKg", "0.0000"),
+                            bd(p, "pesoLiquidoKg", "0.0000")
+                    );
+                    if (p.containsKey("durabilidadeDias") && pf != null) {
+                        int dur = inteiro(p, "durabilidadeDias", 0);
+                        if (dur > 0) {
+                            pf = (ProdutoFisico) produtoController.atualizarDurabilidadeEValidadeLotes(pf.getId(), null, dur, null, false);
+                        }
+                    }
+                    yield pf;
+                }
                 case PRODUTO_FISICO_ATUALIZAR_DIMENSOES -> produtoController.atualizarDimensoesProdutoFisico(
                         lng(p, "idProduto"),
                         bd(p, "alturaCm", "0.0000"),
@@ -210,12 +220,23 @@ public class RoteadorController {
                             nomeAtual = str(p, "nome", null);
                         }
                     }
-                    yield produtoController.atualizarProdutoPorIdOuNome(
+                    Produto atualizado = produtoController.atualizarProdutoPorIdOuNome(
                             id,
                             nomeAtual,
                             novoNome,
                             str(p, "descricao", null)
                     );
+                    Integer durDias = p.containsKey("durabilidadeDias") && p.get("durabilidadeDias") != null
+                            ? inteiro(p, "durabilidadeDias", 0) : null;
+                    LocalDate valLotes = resolverValidadeItem(p.containsKey("dataValidadeLotes")
+                            ? Map.of("dataValidade", p.get("dataValidadeLotes"))
+                            : Map.of());
+                    boolean atualizarLotes = bool(p, "atualizarLotes", durDias != null || valLotes != null);
+                    if (durDias != null || valLotes != null) {
+                        atualizado = produtoController.atualizarDurabilidadeEValidadeLotes(
+                                atualizado.getId(), null, durDias, valLotes, atualizarLotes);
+                    }
+                    yield atualizado;
                 }
                 case PRODUTO_CATALOGO_ATUALIZAR_PRECO -> produtoController.atualizarPrecoVendaPorIdOuNome(
                         lng(p, "idProduto"),
@@ -226,7 +247,7 @@ public class RoteadorController {
                         lng(p, "idProduto"),
                         str(p, "nomeProduto", str(p, "nome", null))
                 );
-                case PRODUTO_IMAGEM_ADICIONAR -> {
+                case PRODUCE_IMAGEM_ADICIONAR -> {
                     if (p.containsKey("base64")) {
                         yield imagemProdutoController.adicionarImagemBase64(
                                 lng(p, "idProduto"),
@@ -506,7 +527,10 @@ public class RoteadorController {
                         }
                         pags = List.of(pagamentoController.criarPagamentoAVista("DINHEIRO", totalVenda, totalVenda, BigDecimal.ZERO));
                     }
-                    NotaVenda nv = notaController.emitirVendaFIFO(cliente, descricao, itens, pags, cupom, desconto, resolverDataHoraNota(p));
+                    boolean ajustarLimites = bool(p, "ajustarLimitesAgregacao", false);
+                    NotaVenda nv = notaController.emitirVendaFIFO(
+                            cliente, descricao, itens, pags, cupom, desconto, resolverDataHoraNota(p), ajustarLimites
+                    );
                     yield nv;
                 }
                 case NOTA_VENDA_EMITIR_BALCAO_CLIENTE_PADRAO -> {
@@ -572,34 +596,57 @@ public class RoteadorController {
                         Long idProd = lng(p, "idProduto");
                         BigDecimal qtdDev = bd(p, "quantidadeDevolvida", str(p, "quantidade", "1.000000"));
 
-                        Item<? extends Produto> itemAlvo = null;
                         if (nv.getItens() != null) {
-                            for (Item<? extends Produto> it : nv.getItens()) {
-                                if (idItem != null && Objects.equals(it.getId(), idItem)) {
-                                    itemAlvo = it;
-                                    break;
+                            if (idItem != null) {
+                                for (Item<? extends Produto> it : nv.getItens()) {
+                                    if (Objects.equals(it.getId(), idItem)) {
+                                        itensDevolvidos.put(it, qtdDev);
+                                        break;
+                                    }
                                 }
-                                if (idProd != null && it.getProduto() != null && Objects.equals(it.getProduto().getId(), idProd)) {
-                                    itemAlvo = it;
-                                    break;
+                            } else if (idProd != null) {
+                                BigDecimal restante = qtdDev;
+                                for (Item<? extends Produto> it : nv.getItens()) {
+                                    if (restante.compareTo(BigDecimal.ZERO) <= 0) break;
+                                    if (it.getProduto() != null && Objects.equals(it.getProduto().getId(), idProd)) {
+                                        BigDecimal jaDevolvido = BigDecimal.ZERO;
+                                        if (nv.getDevolucoes() != null) {
+                                            for (NotaDevolucao devAnt : nv.getDevolucoes()) {
+                                                if (devAnt.getItens() != null) {
+                                                    for (Item<? extends Produto> idv : devAnt.getItens()) {
+                                                        if (it.equals(idv.getItemOrigem())) {
+                                                            jaDevolvido = jaDevolvido.add(idv.getQuantidade());
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        BigDecimal saldoDevolvivel = it.getQuantidade().subtract(jaDevolvido);
+                                        if (saldoDevolvivel.compareTo(BigDecimal.ZERO) > 0) {
+                                            BigDecimal alocar = saldoDevolvivel.min(restante);
+                                            itensDevolvidos.put(it, alocar);
+                                            restante = restante.subtract(alocar);
+                                        }
+                                    }
                                 }
                             }
-                        }
-                        if (itemAlvo == null && nv.getItens() != null && !nv.getItens().isEmpty()) {
-                            itemAlvo = nv.getItens().get(0);
-                        }
-                        if (itemAlvo != null) {
-                            itensDevolvidos.put(itemAlvo, qtdDev);
+                            if (itensDevolvidos.isEmpty() && idItem == null && idProd == null && !nv.getItens().isEmpty()) {
+                                itensDevolvidos.put(nv.getItens().get(0), qtdDev);
+                            }
                         }
                     }
                     if (itensDevolvidos.isEmpty()) {
                         throw new IllegalArgumentException("Nenhum item válido informado para devolução.");
                     }
+                    LocalDateTime dtDev = (p.containsKey("dataGerada") || p.containsKey("dataNota") || p.containsKey("data"))
+                            ? resolverDataHoraNota(p)
+                            : null;
                     yield notaController.registrarDevolucaoVenda(
                             nv,
                             itensDevolvidos,
                             str(p, "motivo", "Devolução de mercadoria"),
-                            bool(p, "geraPerdaFornecedor", false)
+                            bool(p, "geraPerdaFornecedor", false),
+                            dtDev
                     );
                 }
                 case NOTA_BUSCAR_UNICA -> {
@@ -1174,6 +1221,10 @@ public class RoteadorController {
                     BigDecimal qtd = bd(map, "quantidade", "1.000000");
                     BigDecimal valor = resolverValorItem(map, prod);
                     LocalDate validade = resolverValidadeItem(map);
+                    if (validade == null && prod.getDurabilidadeDias() != null && prod.getDurabilidadeDias() > 0) {
+                        LocalDate baseData = dataNota != null ? dataNota.toLocalDate() : LocalDate.now();
+                        validade = baseData.plusDays(prod.getDurabilidadeDias());
+                    }
                     Item<Produto> item = new Item<>(prod, valor, qtd, validade);
                     if (dataNota != null) {
                         item.setData(dataNota);

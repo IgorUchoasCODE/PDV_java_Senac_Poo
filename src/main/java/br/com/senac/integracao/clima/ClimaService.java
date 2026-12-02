@@ -1,9 +1,11 @@
 package br.com.senac.integracao.clima;
 
+import br.com.senac.integracao.cache.CacheDiscoJsonFatores;
 import br.com.senac.integracao.cache.CacheEntry;
 import br.com.senac.integracao.geolocalizacao.Coordenada;
 import br.com.senac.interfaces.ProvedorFatorExterno;
 import br.com.senac.repository.modal.nota.VinculoFatorExternoNota;
+import com.fasterxml.jackson.core.type.TypeReference;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -27,15 +29,16 @@ import java.util.regex.Pattern;
 public class ClimaService implements ProvedorFatorExterno {
 
     private static final Duration TTL_CACHE_CLIMA_ATUAL = Duration.ofHours(6);
+    private static final Duration TTL_CACHE_GERAL = Duration.ofHours(12);
     private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(10);
 
     private final HttpClient httpClient;
-    // Cache de 6 horas para o clima atual por coordenada ("LAT|LON") economizando requisições de API
+    // Cache de 6 horas para o clima/temperatura da data atual por coordenada ("LAT|LON")
     private final Map<String, CacheEntry<String>> cacheClimaAtual6Horas = new ConcurrentHashMap<>();
     private final Map<String, CacheEntry<ClimaDiario>> cacheClimaDiarioAtual6Horas = new ConcurrentHashMap<>();
-    private final Map<String, CacheEntry<List<ClimaDiario>>> cachePrevisaoProximosDias = new ConcurrentHashMap<>();
-    // Cache em memória por "ANO-MES|LAT|LON" para evitar chamadas repetidas ao processar grandes lotes passados
-    private final Map<String, Map<LocalDate, ClimaDiario>> cacheMensal = new ConcurrentHashMap<>();
+    // Cache de 12 horas para previsão de hoje + 7 dias e para blocos históricos de 90 dias (L1 + JSON em disco)
+    private final Map<String, CacheEntry<Map<LocalDate, ClimaDiario>>> cachePrevisao7Dias = new ConcurrentHashMap<>();
+    private final Map<String, CacheEntry<Map<LocalDate, ClimaDiario>>> cacheBlocos90Dias = new ConcurrentHashMap<>();
     private volatile ClimaDiario ultimoClimaValido;
 
     public ClimaService() {
@@ -71,21 +74,31 @@ public class ClimaService implements ProvedorFatorExterno {
             cacheClimaAtual6Horas.put(chaveRegiao, CacheEntry.criarComTtl(corpoWttr, TTL_CACHE_CLIMA_ATUAL));
             return corpoWttr;
         }
-        return "Erro ao consultar APIs Climáticas (Open-Meteo e wttr.in indisponíveis)";
+        String erro = "Erro ao consultar APIs Climáticas (Open-Meteo e wttr.in indisponíveis)";
+        cacheClimaAtual6Horas.put(chaveRegiao, CacheEntry.criarComTtl(erro, TTL_CACHE_CLIMA_ATUAL));
+        return erro;
     }
 
     /**
-     * Retorna o record ClimaDiario consolidado de hoje utilizando o Cache de 6 Horas.
+     * Retorna o record ClimaDiario consolidado de hoje utilizando Cache de 6 Horas (memória L1 + JSON L2).
      */
     public ClimaDiario obterClimaDiarioAtualComCache6h(Coordenada coordenada) {
-        String chaveRegiao = String.format(Locale.US, "%.2f|%.2f", coordenada.latitude(), coordenada.longitude());
+        String chaveRegiao = LocalDate.now() + "|" + String.format(Locale.US, "%.2f|%.2f", coordenada.latitude(), coordenada.longitude());
         CacheEntry<ClimaDiario> emCache = cacheClimaDiarioAtual6Horas.get(chaveRegiao);
         if (emCache != null && emCache.isValido()) {
             return emCache.dados();
         }
+        Optional<CacheEntry<ClimaDiario>> emDisco = CacheDiscoJsonFatores.lerSeValido(
+                "clima_hoje", chaveRegiao, new TypeReference<ClimaDiario>() {});
+        if (emDisco.isPresent()) {
+            ultimoClimaValido = emDisco.get().dados();
+            cacheClimaDiarioAtual6Horas.put(chaveRegiao, emDisco.get());
+            return emDisco.get().dados();
+        }
 
         String json = buscarClimaAtual(coordenada);
         ClimaDiario registro;
+        boolean fallback = false;
         if (json.contains("\"current\"")) {
             double temp = extrairValorCurrent(json, "temperature_2m");
             double chuva = extrairValorCurrent(json, "precipitation");
@@ -97,47 +110,71 @@ public class ClimaService implements ProvedorFatorExterno {
             double vento = extrairValorRegex(json, "\"windspeedKmph\"\\s*:\\s*\"?(-?[0-9]+(?:\\.[0-9]+)?)\"?");
             registro = new ClimaDiario(LocalDate.now(), temp, temp, temp, chuva, vento);
         } else {
+            fallback = true;
             registro = criarClimaFallback(LocalDate.now());
         }
         ultimoClimaValido = registro;
-        cacheClimaDiarioAtual6Horas.put(chaveRegiao, CacheEntry.criarComTtl(registro, TTL_CACHE_CLIMA_ATUAL));
+        CacheEntry<ClimaDiario> salvo = CacheDiscoJsonFatores.salvar(
+                "clima_hoje", chaveRegiao, registro, TTL_CACHE_CLIMA_ATUAL, fallback);
+        cacheClimaDiarioAtual6Horas.put(chaveRegiao, salvo);
         return registro;
     }
 
     /**
-     * Consulta a previsão diária dos próximos dias (até 7 dias) via Open-Meteo com cache de 6 horas
-     * e fallback sazonal realista caso esteja sem conectividade externa.
+     * Consulta a previsão diária dos próximos dias (hoje + até 7 dias à frente) via Open-Meteo
+     * validando primeiro o cache JSON de 12 horas e salvando fallback sazonal caso offline.
      */
     public List<ClimaDiario> buscarPrevisaoProximosDiasComCache6h(Coordenada coordenada, int dias) {
         int horizonte = Math.max(1, Math.min(7, dias));
-        String chaveRegiao = String.format(Locale.US, "%.2f|%.2f|%d", coordenada.latitude(), coordenada.longitude(), horizonte);
-        CacheEntry<List<ClimaDiario>> emCache = cachePrevisaoProximosDias.get(chaveRegiao);
-        if (emCache != null && emCache.isValido()) {
-            return emCache.dados();
+        Map<LocalDate, ClimaDiario> mapa = obterMapaPrevisao7DiasComCache12h(coordenada);
+        LocalDate hoje = LocalDate.now();
+        List<ClimaDiario> resultado = new ArrayList<>();
+        for (int i = 0; i < horizonte; i++) {
+            LocalDate d = hoje.plusDays(i);
+            resultado.add(mapa.getOrDefault(d, criarClimaFallback(d)));
+        }
+        return resultado;
+    }
+
+    public Map<LocalDate, ClimaDiario> obterMapaPrevisao7DiasComCache12h(Coordenada coordenada) {
+        LocalDate hoje = LocalDate.now();
+        String chave = hoje + "|" + String.format(Locale.US, "%.2f|%.2f", coordenada.latitude(), coordenada.longitude());
+        CacheEntry<Map<LocalDate, ClimaDiario>> emMem = cachePrevisao7Dias.get(chave);
+        if (emMem != null && emMem.isValido()) {
+            return emMem.dados();
+        }
+        Optional<CacheEntry<Map<LocalDate, ClimaDiario>>> emDisco = CacheDiscoJsonFatores.lerSeValido(
+                "clima_prev7d", chave, new TypeReference<Map<LocalDate, ClimaDiario>>() {});
+        if (emDisco.isPresent()) {
+            cachePrevisao7Dias.put(chave, emDisco.get());
+            return emDisco.get().dados();
         }
 
         Map<LocalDate, ClimaDiario> mapa = new LinkedHashMap<>();
         String url = String.format(Locale.US,
-                "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&daily=temperature_2m_max,temperature_2m_min,temperature_2m_mean,precipitation_sum,wind_speed_10m_max&forecast_days=%d&timezone=auto",
-                coordenada.latitude(), coordenada.longitude(), horizonte);
+                "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&daily=temperature_2m_max,temperature_2m_min,temperature_2m_mean,precipitation_sum,wind_speed_10m_max&forecast_days=8&timezone=auto",
+                coordenada.latitude(), coordenada.longitude());
         String json = executarGet(url);
         if (json != null && json.contains("\"daily\":")) {
             preencherDeOpenMeteo(json, mapa);
         }
 
-        List<ClimaDiario> resultado = new ArrayList<>(mapa.values());
-        if (resultado.isEmpty()) {
-            ClimaDiario base = ultimoClimaValido != null ? ultimoClimaValido : criarClimaFallback(LocalDate.now());
-            for (int i = 0; i < horizonte; i++) {
-                LocalDate d = LocalDate.now().plusDays(i);
+        boolean fallback = mapa.isEmpty();
+        if (fallback) {
+            ClimaDiario base = ultimoClimaValido != null ? ultimoClimaValido : criarClimaFallback(hoje);
+            for (int i = 0; i <= 7; i++) {
+                LocalDate d = hoje.plusDays(i);
                 double varTemp = ((d.getDayOfYear() + i) % 3 == 0) ? -1.8 : (((i % 2) == 0) ? 0.9 : 0.2);
                 double chuvaSim = ((d.getDayOfYear() + i) % 4 == 1) ? 14.5 : (((d.getDayOfYear() + i) % 3 == 0) ? 4.2 : 0.5);
                 double tempMed = Math.round((base.temperaturaMedia() + varTemp) * 10.0) / 10.0;
-                resultado.add(new ClimaDiario(d, tempMed + 3.0, tempMed - 3.5, tempMed, chuvaSim, 11.0));
+                mapa.put(d, new ClimaDiario(d, tempMed + 3.0, tempMed - 3.5, tempMed, chuvaSim, 11.0));
             }
         }
-        cachePrevisaoProximosDias.put(chaveRegiao, CacheEntry.criarComTtl(resultado, TTL_CACHE_CLIMA_ATUAL));
-        return resultado;
+        Map<LocalDate, ClimaDiario> imutavel = Collections.unmodifiableMap(mapa);
+        CacheEntry<Map<LocalDate, ClimaDiario>> salvo = CacheDiscoJsonFatores.salvar(
+                "clima_prev7d", chave, imutavel, TTL_CACHE_GERAL, fallback);
+        cachePrevisao7Dias.put(chave, salvo);
+        return imutavel;
     }
 
     private String executarGet(String url) {
@@ -181,9 +218,8 @@ public class ClimaService implements ProvedorFatorExterno {
     }
 
     /**
-     * Caso a data de consulta seja inferior a hoje (data passada), busca de uma só vez
-     * todos os registros climáticos do mês inteiro e armazena em cache para economizar
-     * chamadas de API durante a entrada de grandes lotes de registros passados.
+     * Caso a data de consulta seja inferior a hoje (data passada), busca em blocos de 90 dias
+     * validando primeiro o cache JSON de 12 horas antes de acionar a API.
      */
     public List<ClimaDiario> buscarClimaDoMesSeDataPassada(LocalDate dataConsulta, Coordenada coordenada) {
         LocalDate hoje = LocalDate.now();
@@ -191,52 +227,81 @@ public class ClimaService implements ProvedorFatorExterno {
             System.out.println("[ClimaService] A data informada (" + dataConsulta + ") não é inferior a hoje. Use buscarClimaAtual().");
             return Collections.emptyList();
         }
-        Map<LocalDate, ClimaDiario> mapaMes = carregarOuObterCacheDoMes(
-                YearMonth.from(dataConsulta), coordenada);
-        return new ArrayList<>(mapaMes.values());
+        Map<LocalDate, ClimaDiario> mapaBloco = carregarOuObterCacheBloco90Dias(dataConsulta, coordenada);
+        YearMonth alvo = YearMonth.from(dataConsulta);
+        List<ClimaDiario> doMes = new ArrayList<>();
+        for (Map.Entry<LocalDate, ClimaDiario> e : mapaBloco.entrySet()) {
+            if (YearMonth.from(e.getKey()).equals(alvo)) {
+                doMes.add(e.getValue());
+            }
+        }
+        return doMes;
     }
 
     /**
-     * Consulta o clima de uma data específica reutilizando o cache mensal em lote
-     * quando a data é passada (1 única requisição HTTP serve todos os dias daquele mês).
+     * Consulta o clima de uma data específica reutilizando o cache em blocos de 90 dias (TTL 12h em JSON).
      */
     public Optional<ClimaDiario> buscarClimaPorData(LocalDate dataConsulta, Coordenada coordenada) {
-        Map<LocalDate, ClimaDiario> mapaMes = carregarOuObterCacheDoMes(
-                YearMonth.from(dataConsulta), coordenada);
-        return Optional.ofNullable(mapaMes.get(dataConsulta));
-    }
-
-    private Map<LocalDate, ClimaDiario> carregarOuObterCacheDoMes(YearMonth anoMes, Coordenada coordenada) {
-        String chaveCache = String.format(Locale.US, "%s|%.3f|%.3f",
-                anoMes, coordenada.latitude(), coordenada.longitude());
-
-        Map<LocalDate, ClimaDiario> existente = cacheMensal.get(chaveCache);
-        if (existente != null && !existente.isEmpty()) {
-            return existente;
-        }
-        Map<LocalDate, ClimaDiario> obtido = requisitarClimaMensalNaApi(anoMes, coordenada);
-        if (!obtido.isEmpty()) {
-            cacheMensal.put(chaveCache, obtido);
-        }
-        return obtido;
-    }
-
-    private Map<LocalDate, ClimaDiario> requisitarClimaMensalNaApi(YearMonth anoMes, Coordenada coordenada) {
-        Map<LocalDate, ClimaDiario> resultadoMes = new LinkedHashMap<>();
         LocalDate hoje = LocalDate.now();
-        LocalDate inicioMes = anoMes.atDay(1);
-        LocalDate fimMes = anoMes.atEndOfMonth();
-
-        // Se for o mês atual, limita a busca até ontem (dias passados consolidados)
-        if (fimMes.isAfter(hoje.minusDays(1))) {
-            fimMes = hoje.minusDays(1);
+        if (dataConsulta.equals(hoje)) {
+            return Optional.of(obterClimaDiarioAtualComCache6h(coordenada));
         }
-        if (inicioMes.isAfter(fimMes)) {
-            return resultadoMes;
+        if (dataConsulta.isAfter(hoje) && !dataConsulta.isAfter(hoje.plusDays(7))) {
+            return Optional.ofNullable(obterMapaPrevisao7DiasComCache12h(coordenada).get(dataConsulta));
+        }
+        if (dataConsulta.isAfter(hoje.plusDays(7))) {
+            return Optional.empty();
+        }
+        Map<LocalDate, ClimaDiario> mapaBloco = carregarOuObterCacheBloco90Dias(dataConsulta, coordenada);
+        return Optional.ofNullable(mapaBloco.get(dataConsulta));
+    }
+
+    private Map<LocalDate, ClimaDiario> carregarOuObterCacheBloco90Dias(LocalDate dataConsulta, Coordenada coordenada) {
+        long idxBloco = Math.floorDiv(dataConsulta.toEpochDay(), 90L);
+        LocalDate inicioBloco = LocalDate.ofEpochDay(idxBloco * 90L);
+        LocalDate fimBloco = inicioBloco.plusDays(89);
+        LocalDate ontem = LocalDate.now().minusDays(1);
+        if (fimBloco.isAfter(ontem)) {
+            fimBloco = ontem;
+        }
+        if (inicioBloco.isAfter(fimBloco)) {
+            return Collections.emptyMap();
+        }
+
+        String chaveCache = String.format(Locale.US, "%s_%s|%.3f|%.3f",
+                inicioBloco, fimBloco, coordenada.latitude(), coordenada.longitude());
+
+        CacheEntry<Map<LocalDate, ClimaDiario>> emMem = cacheBlocos90Dias.get(chaveCache);
+        if (emMem != null && emMem.isValido()) {
+            return emMem.dados();
+        }
+        Optional<CacheEntry<Map<LocalDate, ClimaDiario>>> emDisco = CacheDiscoJsonFatores.lerSeValido(
+                "clima_hist90d", chaveCache, new TypeReference<Map<LocalDate, ClimaDiario>>() {});
+        if (emDisco.isPresent()) {
+            cacheBlocos90Dias.put(chaveCache, emDisco.get());
+            return emDisco.get().dados();
+        }
+
+        Map<LocalDate, ClimaDiario> obtido = requisitarClimaPeriodoNaApi(inicioBloco, fimBloco, coordenada);
+        Map<LocalDate, ClimaDiario> imutavel = Collections.unmodifiableMap(obtido);
+        CacheEntry<Map<LocalDate, ClimaDiario>> salvo = CacheDiscoJsonFatores.salvar(
+                "clima_hist90d", chaveCache, imutavel, TTL_CACHE_GERAL, obtido.isEmpty());
+        cacheBlocos90Dias.put(chaveCache, salvo);
+        return imutavel;
+    }
+
+    private Map<LocalDate, ClimaDiario> requisitarClimaPeriodoNaApi(LocalDate inicioPeriodo, LocalDate fimPeriodo, Coordenada coordenada) {
+        Map<LocalDate, ClimaDiario> resultado = new LinkedHashMap<>();
+        LocalDate hoje = LocalDate.now();
+        if (fimPeriodo.isAfter(hoje.minusDays(1))) {
+            fimPeriodo = hoje.minusDays(1);
+        }
+        if (inicioPeriodo.isAfter(fimPeriodo)) {
+            return resultado;
         }
 
         // 1. Provedor primário: Open-Meteo (archive-api ou forecast)
-        long diasAtras = ChronoUnit.DAYS.between(inicioMes, hoje);
+        long diasAtras = ChronoUnit.DAYS.between(inicioPeriodo, hoje);
         String baseEndpoint = (diasAtras > 60)
                 ? "https://archive-api.open-meteo.com/v1/archive"
                 : "https://api.open-meteo.com/v1/forecast";
@@ -246,24 +311,24 @@ public class ClimaService implements ProvedorFatorExterno {
                 baseEndpoint,
                 coordenada.latitude(),
                 coordenada.longitude(),
-                inicioMes,
-                fimMes);
+                inicioPeriodo,
+                fimPeriodo);
 
         String json = executarGet(urlOpenMeteo);
         if (json != null && json.contains("\"daily\":")) {
-            preencherDeOpenMeteo(json, resultadoMes);
+            preencherDeOpenMeteo(json, resultado);
         }
 
         // 2. Redundância secundária: NASA POWER API (histórico diário global)
-        if (resultadoMes.isEmpty()) {
-            System.err.println("[ClimaService] Open-Meteo sem dados para " + anoMes + ". Acionando fallback NASA POWER...");
-            consultarNasaPowerMensal(inicioMes, fimMes, coordenada, resultadoMes);
+        if (resultado.isEmpty()) {
+            System.err.println("[ClimaService] Open-Meteo sem dados para " + inicioPeriodo + ".." + fimPeriodo + ". Acionando fallback NASA POWER...");
+            consultarNasaPowerMensal(inicioPeriodo, fimPeriodo, coordenada, resultado);
         }
 
-        if (!resultadoMes.isEmpty()) {
-            resultadoMes.values().stream().findFirst().ifPresent(c -> ultimoClimaValido = c);
+        if (!resultado.isEmpty()) {
+            resultado.values().stream().findFirst().ifPresent(c -> ultimoClimaValido = c);
         }
-        return resultadoMes;
+        return resultado;
     }
 
     private void preencherDeOpenMeteo(String json, Map<LocalDate, ClimaDiario> resultadoMes) {
@@ -375,11 +440,18 @@ public class ClimaService implements ProvedorFatorExterno {
 
     @Override
     public void enriquecerVinculo(LocalDate data, Coordenada coordenada, VinculoFatorExternoNota vinculo) {
-        if (data.isBefore(LocalDate.now())) {
+        LocalDate hoje = LocalDate.now();
+        if (data.equals(hoje)) {
+            vinculo.setClimaRegistrado(obterClimaDiarioAtualComCache6h(coordenada));
+        } else if (data.isAfter(hoje) && !data.isAfter(hoje.plusDays(7))) {
+            ClimaDiario prev = obterMapaPrevisao7DiasComCache12h(coordenada)
+                    .getOrDefault(data, criarClimaFallback(data));
+            vinculo.setClimaRegistrado(prev);
+        } else if (data.isBefore(hoje)) {
             ClimaDiario clima = buscarClimaPorData(data, coordenada).orElseGet(() -> criarClimaFallback(data));
             vinculo.setClimaRegistrado(clima);
         } else {
-            vinculo.setClimaRegistrado(obterClimaDiarioAtualComCache6h(coordenada));
+            vinculo.setClimaRegistrado(criarClimaFallback(data));
         }
     }
 
@@ -387,6 +459,8 @@ public class ClimaService implements ProvedorFatorExterno {
     public void limparCacheExpirado() {
         cacheClimaAtual6Horas.entrySet().removeIf(e -> !e.getValue().isValido());
         cacheClimaDiarioAtual6Horas.entrySet().removeIf(e -> !e.getValue().isValido());
+        cachePrevisao7Dias.entrySet().removeIf(e -> !e.getValue().isValido());
+        cacheBlocos90Dias.entrySet().removeIf(e -> !e.getValue().isValido());
     }
 
     @Override

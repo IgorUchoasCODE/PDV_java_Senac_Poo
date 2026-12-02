@@ -61,37 +61,47 @@ public class ConsultaIntegracaoFacade {
                 .orElse(new Coordenada(-3.1190, -60.0217, 10.0, c, u, "Centro", "Av. Eduardo Ribeiro"));
     }
 
+    private static final java.time.format.DateTimeFormatter FMT_DATA_BR =
+            java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
     public String consultarClima(LocalDate data, String cidade, String uf) {
         LocalDate dt = data != null ? data : LocalDate.now();
+        String dtBr = dt.format(FMT_DATA_BR);
         Coordenada coord = obterCoordenada(cidade, uf);
         try {
             Optional<ClimaDiario> climaOpt = climaService.buscarClimaPorData(dt, coord);
             if (climaOpt.isPresent()) {
                 ClimaDiario c = climaOpt.get();
+                String descClima = c.precipitacaoMm() >= 5.0
+                        ? "Chuvoso"
+                        : (c.temperaturaMedia() >= 29.0 ? "Quente" : "Ameno");
                 return CatalogoMensagens.formatar("ia.fator.clima",
-                        "Clima em %s/%s (%s): Temp. Média: %.1f°C (Mín: %.1f°C / Máx: %.1f°C), Chuva: %.1f mm",
-                        coord.cidade(), coord.uf(), dt,
-                        c.temperaturaMedia(), c.temperaturaMin(), c.temperaturaMax(), c.precipitacaoMm());
+                        "Clima em %s/%s (%s): %s, Temperatura: %.1f°C, Chuva: %.1f mm",
+                        coord.cidade(), coord.uf(), dtBr, descClima,
+                        c.temperaturaMedia(), c.precipitacaoMm());
             }
         } catch (Exception ignored) {}
         return String.format("Clima em %s/%s (%s): Dados meteorológicos indisponíveis no momento.",
-                coord.cidade(), coord.uf(), dt);
+                coord.cidade(), coord.uf(), dtBr);
     }
 
     public String consultarNivelRio(LocalDate data, String cidade, String uf) {
         LocalDate dt = data != null ? data : LocalDate.now();
+        String dtBr = dt.format(FMT_DATA_BR);
         Coordenada coord = obterCoordenada(cidade, uf);
         try {
             Optional<NivelRioDiario> rioOpt = nivelRioService.consultarNivelRioPorData(dt, coord);
             if (rioOpt.isPresent()) {
                 NivelRioDiario r = rioOpt.get();
+                String statusRio = r.vazaoM3s() >= 7.0 ? "Cheia" : (r.vazaoM3s() <= 2.5 ? "Seca" : "Normal");
+                String impacto = String.format(Locale.forLanguageTag("pt-BR"), "média %.2f m³/s", r.vazaoMediaM3s());
                 return CatalogoMensagens.formatar("ia.fator.rio",
-                        "Nível do Rio em %s (%s): Vazão atual: %.2f m³/s (Média: %.2f m³/s)",
-                        coord.cidade(), dt, r.vazaoM3s(), r.vazaoMediaM3s());
+                        "Nivel do Rio em %s (%s): Vazao %.2f m3/s, Status: %s (%s)",
+                        coord.cidade(), dtBr, r.vazaoM3s(), statusRio, impacto);
             }
         } catch (Exception ignored) {}
         return String.format("Nível dos Rios na região de %s/%s (%s): Sem leitura telemétrica registrada.",
-                coord.cidade(), coord.uf(), dt);
+                coord.cidade(), coord.uf(), dtBr);
     }
 
     public String consultarEventos(LocalDate data, String cidade, String uf) {

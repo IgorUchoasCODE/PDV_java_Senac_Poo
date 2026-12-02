@@ -174,7 +174,7 @@ public class TesteEndpointsControllers {
 
             // Galeria de Imagens do Produto (5 rotas)
             String base64Png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-            RespostaEndpoint<Object> respImg = validarEndpoint(roteador, RotaSistema.PRODUTO_IMAGEM_ADICIONAR, Map.of(
+            RespostaEndpoint<Object> respImg = validarEndpoint(roteador, RotaSistema.PRODUCE_IMAGEM_ADICIONAR, Map.of(
                     "idProduto", idMonitor,
                     "base64", base64Png,
                     "nomeOriginal", "monitor_teste_" + sufixo + ".png",

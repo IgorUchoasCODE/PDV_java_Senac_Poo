@@ -75,7 +75,23 @@ public class OpenAiCompativelProvedor implements ProvedorIA {
 
     @Override
     public String verificarPronto() {
+        String url = urlEfetiva();
+        if (url == null || url.isBlank()) {
+            return "URL do provedor OpenAI-compativel (" + getId() + ") nao configurada.";
+        }
+        boolean local = url.contains("localhost") || url.contains("127.0.0.1");
+        if (!local && chaveEfetiva().isBlank()) {
+            return "Chave API do provedor " + getId() + " nao configurada.";
+        }
         return null;
+    }
+
+    private String endpointChatCompletions() {
+        String base = urlEfetiva();
+        if (base.endsWith("/chat/completions")) {
+            return base;
+        }
+        return base + "/chat/completions";
     }
 
     @Override
@@ -117,7 +133,7 @@ public class OpenAiCompativelProvedor implements ProvedorIA {
         body.put("tools", tools);
 
         HttpRequest.Builder rb = HttpRequest.newBuilder()
-                .uri(URI.create(urlEfetiva() + "/chat/completions"))
+                .uri(URI.create(endpointChatCompletions()))
                 .header("Content-Type", "application/json")
                 .timeout(Duration.ofSeconds(timeoutEfetivo()))
                 .POST(HttpRequest.BodyPublishers.ofString(om.writeValueAsString(body)));

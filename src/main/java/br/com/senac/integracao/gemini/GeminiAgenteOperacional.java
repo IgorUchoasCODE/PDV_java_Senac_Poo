@@ -22,7 +22,6 @@ import br.com.senac.integracao.ia.validacao.ValidadorLoteBandeja;
 import br.com.senac.repository.modal.nota.*;
 import br.com.senac.repository.modal.pessoa.Pessoa;
 import br.com.senac.repository.modal.produto.Produto;
-import br.com.senac.repository.modal.produto.ProdutoFisico;
 
 import java.math.BigDecimal;
 import java.util.*;
@@ -369,9 +368,30 @@ public class GeminiAgenteOperacional {
             if (Thread.currentThread().isInterrupted() || e instanceof InterruptedException) {
                 return "Operação cancelada pelo usuário.";
             }
-            return finalizarRespostaFormatada(br.com.senac.integracao.ia.ContextoIABuilder.propriedade("ia.msg.erro.generico",
-                    "Não consegui processar sua solicitação agora. Tente novamente em instantes."));
+            System.err.println("❌ [GeminiAgenteOperacional] Falha ao processar mensagem: " + e.getMessage());
+            return finalizarRespostaFormatada(diagnosticoErroAmigavel(e));
         }
+    }
+
+    private String diagnosticoErroAmigavel(Exception e) {
+        String msg = e != null && e.getMessage() != null ? e.getMessage() : "";
+        String lower = msg.toLowerCase(Locale.ROOT);
+        if (lower.contains("401") || lower.contains("403") || lower.contains("autentica") || lower.contains("nao configurada") || lower.contains("não configurada")) {
+            return "Não consegui autenticar na IA. Abra Ajustes e confira sua chave do Gemini ou do Japiim. (Detalhe: " + resumirDetalheErro(msg) + ")";
+        }
+        if (lower.contains("429") || lower.contains("quota") || lower.contains("limit")) {
+            return "O limite temporário de mensagens da IA foi atingido. Aguarde alguns segundos ou troque o provedor em Ajustes.";
+        }
+        if (lower.contains("timeout") || lower.contains("connect") || lower.contains("unresolved") || lower.contains("network")) {
+            return "Sem conexão com o serviço de IA no momento. Verifique sua internet ou tente novamente em instantes.";
+        }
+        return "Não consegui falar com a IA agora. Detalhe: " + resumirDetalheErro(msg);
+    }
+
+    private String resumirDetalheErro(String msg) {
+        if (msg == null || msg.isBlank()) return "erro desconhecido";
+        String limpo = msg.replaceAll("\\s+", " ").trim();
+        return limpo.length() > 160 ? limpo.substring(0, 160) + "..." : limpo;
     }
 
     /**
@@ -1058,7 +1078,9 @@ public class GeminiAgenteOperacional {
                 String nomeAtual = params.get("nomeAtual") != null ? "'" + params.get("nomeAtual") + "'" : "";
                 String novo = params.get("novoNome") != null ? "'" + params.get("novoNome") + "'" : (params.get("nome") != null ? "'" + params.get("nome") + "'" : "");
                 String desc = params.get("descricao") != null && !params.get("descricao").toString().isBlank() ? " e atualizar descrição" : "";
-                yield "Atualizar produto " + (id.isEmpty() ? nomeAtual : id) + (!novo.isEmpty() ? " para " + novo : "") + desc;
+                String dur = params.get("durabilidadeDias") != null ? ", durabilidade " + params.get("durabilidadeDias") + " dia(s)" : "";
+                String val = params.get("dataValidadeLotes") != null ? ", validade lotes " + params.get("dataValidadeLotes") : "";
+                yield "Atualizar produto " + (id.isEmpty() ? nomeAtual : id) + (!novo.isEmpty() ? " para " + novo : "") + desc + dur + val;
             }
             case PRODUTO_CATALOGO_ATUALIZAR_PRECO -> {
                 String alvo = params.get("idProduto") != null ? "#" + params.get("idProduto") : "'" + params.get("nomeProduto") + "'";
@@ -1095,7 +1117,7 @@ public class GeminiAgenteOperacional {
                     + (params.get("nome") != null ? " (" + params.get("nome") + ")" : "");
             case PRODUTO_UNIDADE_ATUALIZAR -> "Atualizar unidade de medida '" + params.get("sigla") + "'";
             case PRODUTO_UNIDADE_EXCLUIR -> "Excluir unidade de medida '" + params.get("sigla") + "'";
-            case PRODUTO_IMAGEM_ADICIONAR -> "Adicionar imagem ao produto " + formatarRefOp(params.get("idProduto"));
+            case PRODUCE_IMAGEM_ADICIONAR -> "Adicionar imagem ao produto " + formatarRefOp(params.get("idProduto"));
             case PRODUTO_IMAGEM_DEFINIR_PRINCIPAL -> "Definir imagem #" + params.get("idImagem") + " como principal do produto " + formatarRefOp(params.get("idProduto"));
             case PRODUTO_IMAGEM_REMOVER -> "Remover imagem #" + params.get("idImagem") + " do produto";
             case PESSOA_SIMPLES_CADASTRAR -> {
@@ -1194,7 +1216,7 @@ public class GeminiAgenteOperacional {
                 case PRODUTO_KIT_ADICIONAR_COMPONENTE -> "vínculo(s) de kit/conjunto";
                 case PRODUTO_CATALOGO_EXCLUIR -> "exclusão(ões) de produto";
                 case PRODUTO_UNIDADE_CADASTRAR, PRODUTO_UNIDADE_ATUALIZAR, PRODUTO_UNIDADE_EXCLUIR -> "ajuste(s) de unidade de medida";
-                case PRODUTO_IMAGEM_ADICIONAR, PRODUTO_IMAGEM_DEFINIR_PRINCIPAL, PRODUTO_IMAGEM_REMOVER -> "ajuste(s) de imagem de produto";
+                case PRODUCE_IMAGEM_ADICIONAR, PRODUTO_IMAGEM_DEFINIR_PRINCIPAL, PRODUTO_IMAGEM_REMOVER -> "ajuste(s) de imagem de produto";
                 case PESSOA_SIMPLES_CADASTRAR, PESSOA_CLIENTE_PF_CADASTRAR, PESSOA_CLIENTE_PJ_CADASTRAR,
                      PESSOA_FORNECEDOR_PF_CADASTRAR, PESSOA_FORNECEDOR_PJ_CADASTRAR -> "cadastro(s) de pessoa";
                 case PESSOA_DADOS_ATUALIZAR, PESSOA_CLIENTE_ATUALIZAR_LIMITE, PESSOA_REGISTRO_ADICIONAR -> "atualização(ões) de pessoa";
@@ -1551,6 +1573,9 @@ public class GeminiAgenteOperacional {
             return sb.toString().trim();
         }
 
+        if (rel.totalOperacoes() == 0) {
+            return "Não havia operações pendentes na bandeja para executar.";
+        }
         if (rel.todasComSucesso()) {
             sb.append(String.format("BANDEJA DE OPERAÇÕES EXECUTADA COM SUCESSO (%d de %d concluídas):\n", rel.sucessos(), rel.totalOperacoes()));
         } else if (rel.sucessos() > 0) {
@@ -1689,10 +1714,11 @@ public class GeminiAgenteOperacional {
         }
         if (rota == RotaSistema.PRODUTO_CATALOGO_ATUALIZAR && dados instanceof Produto p) {
             String umSigla = p.getUm() != null ? p.getUm().getSigla() : "UN";
-            return String.format("Produto atualizado: #%d - %s — R$ %s (%s)",
+            String durTxt = p.getDurabilidadeDias() != null ? " • Durabilidade: " + p.getDurabilidadeDias() + " dia(s)" : "";
+            return String.format("Produto atualizado: #%d - %s — R$ %s (%s)%s",
                     p.getId(), CompiladorInstrucoesCurtaService.limparNomeExibicao(p.getNome(), umSigla),
                     p.getPrecoVenda() != null ? p.getPrecoVenda().setScale(2, java.math.RoundingMode.HALF_EVEN) : "0.00",
-                    umSigla);
+                    umSigla, durTxt);
         }
         if (dados == null) {
             if (rota == RotaSistema.PRODUTO_CATALOGO_BUSCAR || rota == RotaSistema.PRODUTO_BUSCAR_UNICO
@@ -1778,10 +1804,44 @@ public class GeminiAgenteOperacional {
                 } else {
                     sb.append("Clientes e fornecedores cadastrados (").append(pessoasLimpas.size()).append(" registros):\n");
                 }
+                java.util.Map<Long, java.math.BigDecimal> dividaPorPessoa = new java.util.HashMap<>();
+                try {
+                    List<Nota> todasNotas = roteadorController.notas().listarTodasNotas();
+                    if (todasNotas != null) {
+                        for (Nota n : todasNotas) {
+                            if (n.getPessoa() == null || n.getPessoa().getId() == null || n.getPagamentos() == null) continue;
+                            if (!(n instanceof br.com.senac.repository.modal.nota.NotaVenda)
+                                    && !(n instanceof br.com.senac.repository.modal.nota.NotaCompra)) continue;
+                            for (br.com.senac.repository.modal.pagamento.NotaPagamento np : n.getPagamentos()) {
+                                if (np.isLiquidado()) continue;
+                                java.math.BigDecimal valAberto = np.getValor() != null ? np.getValor() : java.math.BigDecimal.ZERO;
+                                if (np instanceof br.com.senac.repository.modal.pagamento.PagamentoParcelado pp
+                                        && pp.getParcelas() != null && !pp.getParcelas().isEmpty()) {
+                                    valAberto = java.math.BigDecimal.ZERO;
+                                    for (br.com.senac.repository.modal.pagamento.ParcelaPagamento parc : pp.getParcelas()) {
+                                        if (parc.getDataQuitacao() == null && parc.getValorTotalParcela() != null) {
+                                            valAberto = valAberto.add(parc.getValorTotalParcela());
+                                        }
+                                    }
+                                }
+                                if (valAberto.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                                    dividaPorPessoa.merge(n.getPessoa().getId(), valAberto, java.math.BigDecimal::add);
+                                }
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
                 for (Pessoa pes : pessoasLimpas) {
-                    sb.append(String.format("  #%d - %s — Limite: R$ %s\n",
+                    java.math.BigDecimal saldoAberto = dividaPorPessoa.getOrDefault(pes.getId(), java.math.BigDecimal.ZERO)
+                            .setScale(2, java.math.RoundingMode.HALF_EVEN);
+                    String txtSaldo = saldoAberto.compareTo(java.math.BigDecimal.ZERO) > 0
+                            ? (pes.isFornecedor() && !pes.isCliente() ? "Saldo a pagar: R$ " : "Saldo em aberto: R$ ") + saldoAberto
+                            : "Saldo em aberto: R$ 0.00";
+                    sb.append(String.format("  #%d - %s — %s | Limite: R$ %s\n",
                             pes.getId(),
                             CompiladorInstrucoesCurtaService.limparNomeExibicao(pes.getNome(), null),
+                            txtSaldo,
                             pes.getLimite() != null ? pes.getLimite().setScale(2, java.math.RoundingMode.HALF_EVEN) : "0.00"));
                 }
                 return sb.toString().trim();
@@ -2040,9 +2100,20 @@ public class GeminiAgenteOperacional {
         return provedor;
     }
 
+    public String getIdProvedorAtivo() {
+        return provedor != null ? provedor.getId() : "manual";
+    }
+
     /** Troca a IA em tempo de execução (null = modo sem API). */
     public void setProvedor(ProvedorIA provedor) {
         this.provedor = provedor;
+    }
+
+    /** Recarrega configurações de Gemini e Japiim/OpenAI do disco e atualiza o provedor ativo em tempo real. */
+    public synchronized void recarregarProvedorIA() {
+        GeminiConfig.getInstancia().carregarConfiguracoes();
+        br.com.senac.integracao.ia.ConfigIA.getInstancia().carregar();
+        this.provedor = ProvedorIAFactory.criar(this.geminiClient);
     }
 
     public GeminiClientService getGeminiClient() {

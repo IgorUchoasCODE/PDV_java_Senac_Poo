@@ -9,6 +9,7 @@ import br.com.senac.integracao.eventos.SymplaService;
 import br.com.senac.integracao.geolocalizacao.Coordenada;
 import br.com.senac.integracao.geolocalizacao.GeolocalizacaoService;
 import br.com.senac.integracao.rios.NivelRioService;
+import br.com.senac.interfaces.MoedaContabilBacen;
 import br.com.senac.interfaces.ProvedorFatorExterno;
 import br.com.senac.interfaces.TituloVencivel;
 import br.com.senac.repository.dao.nota.NotaDAO;
@@ -104,13 +105,30 @@ public class ManageNotas {
             NotaVenda notaVenda,
             Map<Long, BigDecimal> lotesDesejadosComQuantidade,
             List<NotaPagamento> pagamentos) {
+        return emitirNotaVendaMistaLoteEFifo(notaVenda, lotesDesejadosComQuantidade, Map.of(), pagamentos);
+    }
+
+    public NotaVenda emitirNotaVendaMistaLoteEFifo(
+            NotaVenda notaVenda,
+            Map<Long, BigDecimal> lotesDesejadosComQuantidade,
+            Map<Produto, BigDecimal> itensFifoAutomatico,
+            List<NotaPagamento> pagamentos) {
 
         garantirClientePadraoSeNaoRegistrado(notaVenda);
         List<Item<? extends Produto>> lotesOrigemAlterados = new ArrayList<>();
-        for (Map.Entry<Long, BigDecimal> entry : lotesDesejadosComQuantidade.entrySet()) {
-            List<Item<? extends Produto>> lotesConsumidos = estoqueManage.consumirEstoquePorLoteDesejado(
-                    notaVenda, entry.getKey(), entry.getValue());
-            lotesOrigemAlterados.addAll(lotesConsumidos);
+        if (lotesDesejadosComQuantidade != null) {
+            for (Map.Entry<Long, BigDecimal> entry : lotesDesejadosComQuantidade.entrySet()) {
+                List<Item<? extends Produto>> lotesConsumidos = estoqueManage.consumirEstoquePorLoteDesejado(
+                        notaVenda, entry.getKey(), entry.getValue());
+                lotesOrigemAlterados.addAll(lotesConsumidos);
+            }
+        }
+        if (itensFifoAutomatico != null) {
+            for (Map.Entry<Produto, BigDecimal> entry : itensFifoAutomatico.entrySet()) {
+                List<Item<? extends Produto>> lotesConsumidos = estoqueManage.consumirEstoqueFIFO(
+                        notaVenda, entry.getKey(), entry.getValue());
+                lotesOrigemAlterados.addAll(lotesConsumidos);
+            }
         }
 
         vincularPagamentosNaNota(notaVenda, pagamentos);
@@ -128,6 +146,19 @@ public class ManageNotas {
             NotaVenda notaVenda,
             Map<Produto, BigDecimal> itensDesejados,
             List<NotaPagamento> pagamentos) {
+        return emitirNotaVendaFIFO(notaVenda, itensDesejados, pagamentos, false);
+    }
+
+    /**
+     * Emite uma NotaVenda consumindo os lotes mais antigos via algoritmo FIFO, vincula os pagamentos
+     * e, opcionalmente ({@code ajustarLimitesAgregacao == true}), reconcilia resíduos de centavos gerados
+     * pelo fatiamento multi-lote FIFO e expande o limite cadastral do cliente para agregar 100% dos registros.
+     */
+    public NotaVenda emitirNotaVendaFIFO(
+            NotaVenda notaVenda,
+            Map<Produto, BigDecimal> itensDesejados,
+            List<NotaPagamento> pagamentos,
+            boolean ajustarLimitesAgregacao) {
 
         garantirClientePadraoSeNaoRegistrado(notaVenda);
         List<Item<? extends Produto>> lotesOrigemAlterados = new ArrayList<>();
@@ -138,6 +169,44 @@ public class ManageNotas {
         }
 
         vincularPagamentosNaNota(notaVenda, pagamentos);
+
+        if (ajustarLimitesAgregacao) {
+            BigDecimal totalNotaAtual = notaVenda.getValorTotal();
+            BigDecimal totalPagamentos = notaVenda.getTotalNominalPagamentos();
+            if (pagamentos != null && !pagamentos.isEmpty() && totalNotaAtual.compareTo(totalPagamentos) > 0) {
+                BigDecimal residuoMultiLote = MoedaContabilBacen.arredondarMoeda(totalNotaAtual.subtract(totalPagamentos));
+                String cupom = (notaVenda.getCupomAplicado() != null && !notaVenda.getCupomAplicado().isBlank())
+                        ? notaVenda.getCupomAplicado()
+                        : "AJUSTE_AGREGACAO_FIFO";
+                notaVenda.aplicarCupomDesconto(cupom, residuoMultiLote);
+            }
+
+            BigDecimal exigidoNoLimite = notaVenda.calcularValorExigidoLimiteCliente();
+            if (exigidoNoLimite.compareTo(BigDecimal.ZERO) > 0 && notaVenda.getPessoa() != null) {
+                if (notaVenda.getPessoa() instanceof br.com.senac.repository.modal.pessoa.PessoaFisica pf
+                        && "000.000.000-00".equals(pf.getCpf())) {
+                    String cupom = (notaVenda.getCupomAplicado() != null && !notaVenda.getCupomAplicado().isBlank())
+                            ? notaVenda.getCupomAplicado()
+                            : "AJUSTE_AGREGACAO_PADRAO";
+                    notaVenda.aplicarCupomDesconto(cupom, exigidoNoLimite);
+                } else if (notaVenda.getPessoa().isCliente()) {
+                    BigDecimal limiteAtual = notaVenda.getPessoa().getLimite() != null
+                            ? notaVenda.getPessoa().getLimite()
+                            : BigDecimal.ZERO;
+                    if (limiteAtual.compareTo(exigidoNoLimite) < 0) {
+                        BigDecimal novoLimite = exigidoNoLimite
+                                .multiply(new BigDecimal("1.25"))
+                                .setScale(2, java.math.RoundingMode.CEILING)
+                                .max(new BigDecimal("100000.00"));
+                        notaVenda.getPessoa().setLimite(novoLimite);
+                        if (notaVenda.getPessoa().getId() != null) {
+                            pessoaDAO.salvar(notaVenda.getPessoa());
+                        }
+                    }
+                }
+            }
+        }
+
         vincularFatoresExternosNaNota(notaVenda);
         notaVenda.finalizarVenda();
 
@@ -179,6 +248,17 @@ public class ManageNotas {
     public void processarQuitacaoPagamento(NotaPagamento pagamento, LocalDateTime dataQuitacao) {
         if (pagamento instanceof TituloVencivel tv) {
             tv.quitar(dataQuitacao);
+            notaDAO.atualizarPagamento(pagamento);
+        }
+    }
+
+    public void processarQuitacaoParcela(
+            br.com.senac.repository.modal.pagamento.PagamentoParcelado pagamentoParcelado,
+            int numeroParcela,
+            LocalDateTime dataQuitacao) {
+        if (pagamentoParcelado != null) {
+            pagamentoParcelado.quitarParcela(numeroParcela, dataQuitacao);
+            notaDAO.atualizarPagamento(pagamentoParcelado);
         }
     }
 
@@ -229,8 +309,7 @@ public class ManageNotas {
         LocalDate data = ref.toLocalDate();
         int bloco6h = ref.getHour() / 6; // 0 (00-05h), 1 (06-11h), 2 (12-17h), 3 (18-23h)
 
-        Coordenada coord = geolocalizacaoService.obterCoordenadasDispositivo()
-                .orElseGet(() -> new Coordenada(-3.1190, -60.0217, 100.0, "Manaus", "AM", "Centro", ""));
+        Coordenada coord = geolocalizacaoService.obterCoordenadaLojaAtiva();
 
         String cidade = coord.cidade().isBlank() ? "Manaus" : coord.cidade().trim();
         String uf = coord.uf().isBlank() ? "AM" : coord.uf().trim().toUpperCase(Locale.ROOT);
@@ -239,20 +318,24 @@ public class ManageNotas {
         return cacheSnapshotBanco.computeIfAbsent(chaveSnapshot, chave ->
                 vinculoDAO.buscarPorChaveSnapshot(chave).orElseGet(() -> {
                     VinculoFatorExternoNota novo = new VinculoFatorExternoNota(chave, data, bloco6h, coord);
+                    LocalDate hoje = LocalDate.now();
+                    boolean dataJanelaEventosAtuais = !data.isBefore(hoje) && !data.isAfter(hoje.plusDays(7));
                     // Cache persistente: eventos já gravados dentro do TTL são reaproveitados sem nova requisição externa
                     boolean eventosEmCache = false;
-                    try {
-                        eventosEmCache = persistenciaFatores.existeColetaRecente(cidade, uf, br.com.senac.repository.dao.nota.FatorExternoPersistenciaDAO.TTL_EVENTOS_DIAS);
-                        if (eventosEmCache) {
-                            persistenciaFatores.carregarEventosRecentes(cidade, uf, br.com.senac.repository.dao.nota.FatorExternoPersistenciaDAO.TTL_EVENTOS_DIAS, novo);
+                    if (dataJanelaEventosAtuais) {
+                        try {
+                            eventosEmCache = persistenciaFatores.existeColetaRecente(cidade, uf, br.com.senac.repository.dao.nota.FatorExternoPersistenciaDAO.TTL_EVENTOS_DIAS);
+                            if (eventosEmCache) {
+                                persistenciaFatores.carregarEventosRecentes(cidade, uf, br.com.senac.repository.dao.nota.FatorExternoPersistenciaDAO.TTL_EVENTOS_DIAS, novo);
+                            }
+                        } catch (RuntimeException ignorado) {
+                            eventosEmCache = false;
                         }
-                    } catch (RuntimeException ignorado) {
-                        eventosEmCache = false;
                     }
                     for (ProvedorFatorExterno provedor : provedoresExternos) {
                         boolean provedorDeEventos = provedor instanceof SymplaService
                                 || provedor instanceof br.com.senac.integracao.eventos.MinisterioCulturaService;
-                        if (eventosEmCache && provedorDeEventos) continue;
+                        if (provedorDeEventos && (!dataJanelaEventosAtuais || eventosEmCache)) continue;
                         try {
                             provedor.enriquecerVinculo(data, coord, novo);
                         } catch (Exception e) {
@@ -261,14 +344,16 @@ public class ManageNotas {
                         }
                     }
                     VinculoFatorExternoNota salvo = vinculoDAO.salvarOuReutilizar(novo);
-                    try {
-                        if (eventosEmCache) {
-                            persistenciaFatores.vincularEventosRecentes(salvo.getId(), cidade, uf, br.com.senac.repository.dao.nota.FatorExternoPersistenciaDAO.TTL_EVENTOS_DIAS);
-                        } else {
-                            persistenciaFatores.salvarEVincular(salvo.getId(), novo.getEventosSympla(), novo.getEventosMinC());
+                    if (dataJanelaEventosAtuais) {
+                        try {
+                            if (eventosEmCache) {
+                                persistenciaFatores.vincularEventosRecentes(salvo.getId(), cidade, uf, br.com.senac.repository.dao.nota.FatorExternoPersistenciaDAO.TTL_EVENTOS_DIAS);
+                            } else {
+                                persistenciaFatores.salvarEVincular(salvo.getId(), novo.getEventosSympla(), novo.getEventosMinC());
+                            }
+                        } catch (RuntimeException e) {
+                            System.err.println("[ManageNotas] Aviso ao persistir eventos do snapshot: " + e.getMessage());
                         }
-                    } catch (RuntimeException e) {
-                        System.err.println("[ManageNotas] Aviso ao persistir eventos do snapshot: " + e.getMessage());
                     }
                     return salvo;
                 })

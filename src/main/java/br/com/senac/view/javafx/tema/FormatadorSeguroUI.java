@@ -450,7 +450,7 @@ public final class FormatadorSeguroUI {
             case PRODUTO_CATALOGO_ATUALIZAR -> "Atualizar cadastro do produto";
             case PRODUTO_CATALOGO_ATUALIZAR_PRECO -> "Atualizar preço de venda";
             case PRODUTO_CATALOGO_EXCLUIR -> "Excluir produto do catálogo";
-            case PRODUTO_IMAGEM_ADICIONAR -> "Adicionar imagem ao produto";
+            case PRODUCE_IMAGEM_ADICIONAR -> "Adicionar imagem ao produto";
             case PRODUTO_IMAGEM_LISTAR, PRODUTO_IMAGEM_PRINCIPAL_OBTER -> "Consultar imagens do produto";
             case PRODUTO_IMAGEM_DEFINIR_PRINCIPAL -> "Definir imagem principal";
             case PRODUTO_IMAGEM_REMOVER -> "Remover imagem do produto";

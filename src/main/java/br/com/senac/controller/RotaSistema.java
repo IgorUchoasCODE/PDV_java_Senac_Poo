@@ -27,7 +27,7 @@ public enum RotaSistema {
     PRODUTO_CATALOGO_ATUALIZAR("PRODUTO", "/produtos/catalogo/atualizar", "Atualiza o nome e descrição cadastrais de um produto no catálogo"),
     PRODUTO_CATALOGO_ATUALIZAR_PRECO("PRODUTO", "/produtos/catalogo/atualizar-preco", "Atualiza o preço de venda de um produto no catálogo"),
     PRODUTO_CATALOGO_EXCLUIR("PRODUTO", "/produtos/catalogo/excluir", "Exclui definitivamente um produto do catálogo pelo ID"),
-    PRODUTO_IMAGEM_ADICIONAR("PRODUTO", "/produtos/imagens/adicionar", "Adiciona imagem ao produto com nome único e validação de formatos (PNG, JPG, JPEG, WEBP, GIF, SVG, BMP)"),
+    PRODUCE_IMAGEM_ADICIONAR("PRODUTO", "/produtos/imagens/adicionar", "Adiciona imagem ao produto com nome único e validação de formatos (PNG, JPG, JPEG, WEBP, GIF, SVG, BMP)"),
     PRODUTO_IMAGEM_LISTAR("PRODUTO", "/produtos/imagens/listar", "Lista todas as imagens de um produto ordenadas por principal e galeria"),
     PRODUTO_IMAGEM_PRINCIPAL_OBTER("PRODUTO", "/produtos/imagens/principal", "Obtém a imagem principal de exibição do produto para JavaFX"),
     PRODUTO_IMAGEM_DEFINIR_PRINCIPAL("PRODUTO", "/produtos/imagens/definir-principal", "Define uma imagem específica como principal do produto"),

@@ -1,9 +1,11 @@
 package br.com.senac.integracao.rios;
 
+import br.com.senac.integracao.cache.CacheDiscoJsonFatores;
 import br.com.senac.integracao.cache.CacheEntry;
 import br.com.senac.integracao.geolocalizacao.Coordenada;
 import br.com.senac.interfaces.ProvedorFatorExterno;
 import br.com.senac.repository.modal.nota.VinculoFatorExternoNota;
+import com.fasterxml.jackson.core.type.TypeReference;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -25,15 +27,15 @@ import java.util.regex.Pattern;
 
 public class NivelRioService implements ProvedorFatorExterno {
 
-    private static final Duration TTL_CACHE_RIO_ATUAL = Duration.ofHours(6);
+    private static final Duration TTL_CACHE_RIO_ATUAL = Duration.ofHours(12);
     private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(10);
 
     private final HttpClient httpClient;
-    // Cache de 6 horas para o nível do rio atual por coordenada ("LAT|LON") economizando requisições de API
+    // Cache de 12 horas (L1 + JSON em disco) para hoje + 7 dias à frente e blocos históricos de 90 dias
     private final Map<String, CacheEntry<String>> cacheRioAtual6Horas = new ConcurrentHashMap<>();
     private final Map<String, CacheEntry<NivelRioDiario>> cacheRioDiarioAtual6Horas = new ConcurrentHashMap<>();
-    // Cache em memória por "ANO-MES|LAT|LON" para economizar chamadas na entrada de grandes lotes de registros passados
-    private final Map<String, Map<LocalDate, NivelRioDiario>> cacheMensal = new ConcurrentHashMap<>();
+    private final Map<String, CacheEntry<Map<LocalDate, NivelRioDiario>>> cachePrevisao7Dias = new ConcurrentHashMap<>();
+    private final Map<String, CacheEntry<Map<LocalDate, NivelRioDiario>>> cacheBlocos90Dias = new ConcurrentHashMap<>();
     private volatile NivelRioDiario ultimoNivelValido;
 
     public NivelRioService() {
@@ -44,7 +46,7 @@ public class NivelRioService implements ProvedorFatorExterno {
 
     /**
      * Consulta os dados hidrológicos / vazão e nível dos rios atuais e previsão de 7 dias
-     * a partir das coordenadas informadas, mantendo Cache de 6 Horas.
+     * a partir das coordenadas informadas, mantendo Cache de 12 Horas.
      */
     public String consultarNivelRioPorCoordenada(Coordenada coordenada) {
         String chaveRegiao = String.format(Locale.US, "%.2f|%.2f", coordenada.latitude(), coordenada.longitude());
@@ -54,7 +56,7 @@ public class NivelRioService implements ProvedorFatorExterno {
         }
 
         String url = String.format(Locale.US,
-                "https://flood-api.open-meteo.com/v1/flood?latitude=%.6f&longitude=%.6f&daily=river_discharge&forecast_days=7",
+                "https://flood-api.open-meteo.com/v1/flood?latitude=%.6f&longitude=%.6f&daily=river_discharge&forecast_days=8",
                 coordenada.latitude(), coordenada.longitude());
 
         String corpo = executarGet(url);
@@ -62,31 +64,66 @@ public class NivelRioService implements ProvedorFatorExterno {
             cacheRioAtual6Horas.put(chaveRegiao, CacheEntry.criarComTtl(corpo, TTL_CACHE_RIO_ATUAL));
             return corpo;
         }
-        return "Erro ao consultar API de Nível dos Rios (Open-Meteo Flood indisponível)";
+        String erro = "Erro ao consultar API de Nível dos Rios (Open-Meteo Flood indisponível)";
+        cacheRioAtual6Horas.put(chaveRegiao, CacheEntry.criarComTtl(erro, TTL_CACHE_RIO_ATUAL));
+        return erro;
     }
 
     /**
-     * Retorna o record NivelRioDiario de hoje utilizando o Cache de 6 Horas.
+     * Retorna o record NivelRioDiario de hoje utilizando o Cache de 12 Horas (L1 + JSON em disco).
      */
     public NivelRioDiario obterNivelRioAtualComCache6h(Coordenada coordenada) {
-        String chaveRegiao = String.format(Locale.US, "%.2f|%.2f", coordenada.latitude(), coordenada.longitude());
-        CacheEntry<NivelRioDiario> emCache = cacheRioDiarioAtual6Horas.get(chaveRegiao);
-        if (emCache != null && emCache.isValido()) {
-            return emCache.dados();
+        LocalDate hoje = LocalDate.now();
+        Map<LocalDate, NivelRioDiario> prev = obterMapaPrevisao7DiasComCache12h(coordenada);
+        return prev.getOrDefault(hoje, criarNivelFallback(hoje));
+    }
+
+    public Map<LocalDate, NivelRioDiario> obterMapaPrevisao7DiasComCache12h(Coordenada coordenada) {
+        LocalDate hoje = LocalDate.now();
+        String chave = hoje + "|" + String.format(Locale.US, "%.2f|%.2f", coordenada.latitude(), coordenada.longitude());
+        CacheEntry<Map<LocalDate, NivelRioDiario>> emMem = cachePrevisao7Dias.get(chave);
+        if (emMem != null && emMem.isValido()) {
+            return emMem.dados();
+        }
+        Optional<CacheEntry<Map<LocalDate, NivelRioDiario>>> emDisco = CacheDiscoJsonFatores.lerSeValido(
+                "rio_prev7d", chave, new TypeReference<Map<LocalDate, NivelRioDiario>>() {});
+        if (emDisco.isPresent()) {
+            cachePrevisao7Dias.put(chave, emDisco.get());
+            return emDisco.get().dados();
         }
 
+        Map<LocalDate, NivelRioDiario> mapa = new LinkedHashMap<>();
         String json = consultarNivelRioPorCoordenada(coordenada);
-        NivelRioDiario registro;
+        boolean fallback = true;
         if (json.contains("\"daily\"")) {
-            double[] vazoes = extrairArrayDouble(json, "river_discharge");
-            double vazaoHoje = vazoes.length > 0 ? vazoes[0] : 0.0;
-            registro = new NivelRioDiario(LocalDate.now(), vazaoHoje, vazaoHoje, vazaoHoje, vazaoHoje);
-        } else {
-            registro = criarNivelFallback(LocalDate.now());
+            int idxDaily = json.indexOf("\"daily\":");
+            String blocoDaily = idxDaily >= 0 ? json.substring(idxDaily) : json;
+            String[] datas = extrairArrayString(blocoDaily, "time");
+            double[] vazoes = extrairArrayDouble(blocoDaily, "river_discharge");
+            for (int i = 0; i < datas.length; i++) {
+                try {
+                    LocalDate d = LocalDate.parse(datas[i].trim());
+                    double v = obterValorSeguro(vazoes, i);
+                    mapa.put(d, new NivelRioDiario(d, v, v, v, v));
+                } catch (Exception ignored) {
+                }
+            }
+            if (!mapa.isEmpty()) {
+                fallback = false;
+                mapa.values().stream().findFirst().ifPresent(n -> ultimoNivelValido = n);
+            }
         }
-        ultimoNivelValido = registro;
-        cacheRioDiarioAtual6Horas.put(chaveRegiao, CacheEntry.criarComTtl(registro, TTL_CACHE_RIO_ATUAL));
-        return registro;
+        if (fallback) {
+            for (int i = 0; i <= 7; i++) {
+                LocalDate d = hoje.plusDays(i);
+                mapa.put(d, criarNivelFallback(d));
+            }
+        }
+        Map<LocalDate, NivelRioDiario> imutavel = Collections.unmodifiableMap(mapa);
+        CacheEntry<Map<LocalDate, NivelRioDiario>> salvo = CacheDiscoJsonFatores.salvar(
+                "rio_prev7d", chave, imutavel, TTL_CACHE_RIO_ATUAL, fallback);
+        cachePrevisao7Dias.put(chave, salvo);
+        return imutavel;
     }
 
     private String executarGet(String url) {
@@ -117,9 +154,8 @@ public class NivelRioService implements ProvedorFatorExterno {
     }
 
     /**
-     * Caso a data de consulta seja inferior a hoje (data passada), busca em uma única chamada
-     * todos os níveis/vazões dos rios do mês inteiro e armazena em cache para economizar
-     * requisições durante a importação de grandes volumes de registros passados.
+     * Caso a data de consulta seja inferior a hoje (data passada), busca em blocos de 90 dias
+     * validando primeiro o cache JSON de 12 horas antes de consultar a API.
      */
     public List<NivelRioDiario> consultarNivelRioDoMesSeDataPassada(LocalDate dataConsulta, Coordenada coordenada) {
         LocalDate hoje = LocalDate.now();
@@ -127,60 +163,86 @@ public class NivelRioService implements ProvedorFatorExterno {
             System.out.println("[NivelRioService] A data informada (" + dataConsulta + ") não é inferior a hoje. Use consultarNivelRioPorCoordenada().");
             return Collections.emptyList();
         }
-        Map<LocalDate, NivelRioDiario> mapaMes = carregarOuObterCacheDoMes(
-                YearMonth.from(dataConsulta), coordenada);
-        return new ArrayList<>(mapaMes.values());
+        Map<LocalDate, NivelRioDiario> mapaBloco = carregarOuObterCacheBloco90Dias(dataConsulta, coordenada);
+        YearMonth alvo = YearMonth.from(dataConsulta);
+        List<NivelRioDiario> doMes = new ArrayList<>();
+        for (Map.Entry<LocalDate, NivelRioDiario> e : mapaBloco.entrySet()) {
+            if (YearMonth.from(e.getKey()).equals(alvo)) {
+                doMes.add(e.getValue());
+            }
+        }
+        return doMes;
     }
 
     /**
-     * Retorna o nível/vazão do rio de uma data específica aproveitando o lote mensal em cache
-     * (1 única chamada HTTP atende todas as consultas de dias daquele mesmo mês).
+     * Retorna o nível/vazão do rio de uma data específica aproveitando o cache em blocos de 90 dias (TTL 12h em JSON).
      */
     public Optional<NivelRioDiario> consultarNivelRioPorData(LocalDate dataConsulta, Coordenada coordenada) {
-        Map<LocalDate, NivelRioDiario> mapaMes = carregarOuObterCacheDoMes(
-                YearMonth.from(dataConsulta), coordenada);
-        return Optional.ofNullable(mapaMes.get(dataConsulta));
-    }
-
-    private Map<LocalDate, NivelRioDiario> carregarOuObterCacheDoMes(YearMonth anoMes, Coordenada coordenada) {
-        String chaveCache = String.format(Locale.US, "%s|%.3f|%.3f",
-                anoMes, coordenada.latitude(), coordenada.longitude());
-
-        Map<LocalDate, NivelRioDiario> existente = cacheMensal.get(chaveCache);
-        if (existente != null && !existente.isEmpty()) {
-            return existente;
-        }
-        Map<LocalDate, NivelRioDiario> obtido = requisitarNivelRioMensalNaApi(anoMes, coordenada);
-        if (!obtido.isEmpty()) {
-            cacheMensal.put(chaveCache, obtido);
-        }
-        return obtido;
-    }
-
-    private Map<LocalDate, NivelRioDiario> requisitarNivelRioMensalNaApi(YearMonth anoMes, Coordenada coordenada) {
-        Map<LocalDate, NivelRioDiario> resultadoMes = new LinkedHashMap<>();
         LocalDate hoje = LocalDate.now();
-        LocalDate inicioMes = anoMes.atDay(1);
-        LocalDate fimMes = anoMes.atEndOfMonth();
-
-        // Se for o mês atual, limita a consulta histórica até ontem
-        if (fimMes.isAfter(hoje.minusDays(1))) {
-            fimMes = hoje.minusDays(1);
+        if (!dataConsulta.isBefore(hoje) && !dataConsulta.isAfter(hoje.plusDays(7))) {
+            return Optional.ofNullable(obterMapaPrevisao7DiasComCache12h(coordenada).get(dataConsulta));
         }
-        if (inicioMes.isAfter(fimMes)) {
-            return resultadoMes;
+        if (dataConsulta.isAfter(hoje.plusDays(7))) {
+            return Optional.empty();
+        }
+        Map<LocalDate, NivelRioDiario> mapaBloco = carregarOuObterCacheBloco90Dias(dataConsulta, coordenada);
+        return Optional.ofNullable(mapaBloco.get(dataConsulta));
+    }
+
+    private Map<LocalDate, NivelRioDiario> carregarOuObterCacheBloco90Dias(LocalDate dataConsulta, Coordenada coordenada) {
+        long idxBloco = Math.floorDiv(dataConsulta.toEpochDay(), 90L);
+        LocalDate inicioBloco = LocalDate.ofEpochDay(idxBloco * 90L);
+        LocalDate fimBloco = inicioBloco.plusDays(89);
+        LocalDate ontem = LocalDate.now().minusDays(1);
+        if (fimBloco.isAfter(ontem)) {
+            fimBloco = ontem;
+        }
+        if (inicioBloco.isAfter(fimBloco)) {
+            return Collections.emptyMap();
+        }
+
+        String chaveCache = String.format(Locale.US, "%s_%s|%.3f|%.3f",
+                inicioBloco, fimBloco, coordenada.latitude(), coordenada.longitude());
+
+        CacheEntry<Map<LocalDate, NivelRioDiario>> emMem = cacheBlocos90Dias.get(chaveCache);
+        if (emMem != null && emMem.isValido()) {
+            return emMem.dados();
+        }
+        Optional<CacheEntry<Map<LocalDate, NivelRioDiario>>> emDisco = CacheDiscoJsonFatores.lerSeValido(
+                "rio_hist90d", chaveCache, new TypeReference<Map<LocalDate, NivelRioDiario>>() {});
+        if (emDisco.isPresent()) {
+            cacheBlocos90Dias.put(chaveCache, emDisco.get());
+            return emDisco.get().dados();
+        }
+
+        Map<LocalDate, NivelRioDiario> obtido = requisitarNivelRioPeriodoNaApi(inicioBloco, fimBloco, coordenada);
+        Map<LocalDate, NivelRioDiario> imutavel = Collections.unmodifiableMap(obtido);
+        CacheEntry<Map<LocalDate, NivelRioDiario>> salvo = CacheDiscoJsonFatores.salvar(
+                "rio_hist90d", chaveCache, imutavel, TTL_CACHE_RIO_ATUAL, obtido.isEmpty());
+        cacheBlocos90Dias.put(chaveCache, salvo);
+        return imutavel;
+    }
+
+    private Map<LocalDate, NivelRioDiario> requisitarNivelRioPeriodoNaApi(LocalDate inicioPeriodo, LocalDate fimPeriodo, Coordenada coordenada) {
+        Map<LocalDate, NivelRioDiario> resultado = new LinkedHashMap<>();
+        LocalDate hoje = LocalDate.now();
+        if (fimPeriodo.isAfter(hoje.minusDays(1))) {
+            fimPeriodo = hoje.minusDays(1);
+        }
+        if (inicioPeriodo.isAfter(fimPeriodo)) {
+            return resultado;
         }
 
         String urlCompleta = String.format(Locale.US,
                 "https://flood-api.open-meteo.com/v1/flood?latitude=%.6f&longitude=%.6f&start_date=%s&end_date=%s&daily=river_discharge,river_discharge_mean,river_discharge_max,river_discharge_min",
-                coordenada.latitude(), coordenada.longitude(), inicioMes, fimMes);
+                coordenada.latitude(), coordenada.longitude(), inicioPeriodo, fimPeriodo);
 
         String json = executarGet(urlCompleta);
         if (json == null || !json.contains("\"daily\":")) {
             // Redundância: consulta simplificada apenas com river_discharge
             String urlSimples = String.format(Locale.US,
                     "https://flood-api.open-meteo.com/v1/flood?latitude=%.6f&longitude=%.6f&start_date=%s&end_date=%s&daily=river_discharge",
-                    coordenada.latitude(), coordenada.longitude(), inicioMes, fimMes);
+                    coordenada.latitude(), coordenada.longitude(), inicioPeriodo, fimPeriodo);
             json = executarGet(urlSimples);
         }
 
@@ -200,15 +262,15 @@ public class NivelRioService implements ProvedorFatorExterno {
                     double vMed = vazaoMedia.length > 0 ? obterValorSeguro(vazaoMedia, i) : v;
                     double vMax = vazaoMax.length > 0 ? obterValorSeguro(vazaoMax, i) : v;
                     double vMin = vazaoMin.length > 0 ? obterValorSeguro(vazaoMin, i) : v;
-                    resultadoMes.put(data, new NivelRioDiario(data, v, vMed, vMax, vMin));
+                    resultado.put(data, new NivelRioDiario(data, v, vMed, vMax, vMin));
                 } catch (Exception ignored) {
                 }
             }
         }
-        if (!resultadoMes.isEmpty()) {
-            resultadoMes.values().stream().findFirst().ifPresent(n -> ultimoNivelValido = n);
+        if (!resultado.isEmpty()) {
+            resultado.values().stream().findFirst().ifPresent(n -> ultimoNivelValido = n);
         }
-        return resultadoMes;
+        return resultado;
     }
 
     private String[] extrairArrayString(String json, String campo) {
@@ -242,11 +304,16 @@ public class NivelRioService implements ProvedorFatorExterno {
 
     @Override
     public void enriquecerVinculo(LocalDate data, Coordenada coordenada, VinculoFatorExternoNota vinculo) {
-        if (data.isBefore(LocalDate.now())) {
+        LocalDate hoje = LocalDate.now();
+        if (!data.isBefore(hoje) && !data.isAfter(hoje.plusDays(7))) {
+            NivelRioDiario prev = obterMapaPrevisao7DiasComCache12h(coordenada)
+                    .getOrDefault(data, criarNivelFallback(data));
+            vinculo.setNivelRioRegistrado(prev);
+        } else if (data.isBefore(hoje)) {
             NivelRioDiario nivel = consultarNivelRioPorData(data, coordenada).orElseGet(() -> criarNivelFallback(data));
             vinculo.setNivelRioRegistrado(nivel);
         } else {
-            vinculo.setNivelRioRegistrado(obterNivelRioAtualComCache6h(coordenada));
+            vinculo.setNivelRioRegistrado(criarNivelFallback(data));
         }
     }
 
@@ -254,7 +321,10 @@ public class NivelRioService implements ProvedorFatorExterno {
     public void limparCacheExpirado() {
         cacheRioAtual6Horas.entrySet().removeIf(e -> !e.getValue().isValido());
         cacheRioDiarioAtual6Horas.entrySet().removeIf(e -> !e.getValue().isValido());
+        cachePrevisao7Dias.entrySet().removeIf(e -> !e.getValue().isValido());
+        cacheBlocos90Dias.entrySet().removeIf(e -> !e.getValue().isValido());
     }
+
 
     @Override
     public String extrairDetalheVinculo(VinculoFatorExternoNota vinculo) {

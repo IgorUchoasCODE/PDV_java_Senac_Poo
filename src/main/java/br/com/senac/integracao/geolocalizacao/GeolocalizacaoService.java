@@ -1,5 +1,9 @@
 package br.com.senac.integracao.geolocalizacao;
 
+import br.com.senac.integracao.cache.CacheDiscoJsonFatores;
+import br.com.senac.integracao.cache.CacheEntry;
+import com.fasterxml.jackson.core.type.TypeReference;
+
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.URI;
@@ -19,7 +23,7 @@ import java.util.regex.Pattern;
 
 public class GeolocalizacaoService {
 
-    private static final Duration TTL_CACHE_COORDENADA = Duration.ofHours(6);
+    private static final Duration TTL_CACHE_COORDENADA = Duration.ofHours(12);
     public static final Coordenada COORDENADA_PADRAO_MANAUS = new Coordenada(
             -3.0950, -60.0250, 25.0, "Manaus", "AM", "Chapada", "Av. Djalma Batista");
 
@@ -35,11 +39,21 @@ public class GeolocalizacaoService {
     /**
      * Extrai as coordenadas geográficas reais do dispositivo via Windows Location API
      * e identifica automaticamente a cidade, UF, bairro e rua via Reverse Geocoding (OpenStreetMap).
-     * Mantém cache em memória por 6 horas para evitar chamadas repetidas de processo/rede a cada nota emitida.
+     * Primeiro consulta a validade do cache (memória L1 e JSON em disco L2 por 12h) antes de qualquer consulta externa.
      */
     public Optional<Coordenada> obterCoordenadasDispositivo() {
+        if (coordenadaManualOverride != null) {
+            return Optional.of(coordenadaManualOverride);
+        }
         if (cacheCoordenadaAtual != null && Instant.now().isBefore(expiraCacheCoordenada)) {
             return Optional.of(cacheCoordenadaAtual);
+        }
+        Optional<CacheEntry<Coordenada>> emDisco = CacheDiscoJsonFatores.lerSeValido(
+                "geo", "dispositivo", new TypeReference<Coordenada>() {});
+        if (emDisco.isPresent()) {
+            this.cacheCoordenadaAtual = emDisco.get().dados();
+            this.expiraCacheCoordenada = emDisco.get().expiraEm();
+            return Optional.of(this.cacheCoordenadaAtual);
         }
         String scriptPowerShell =
                 "Add-Type -AssemblyName System.Device; " +
@@ -76,8 +90,10 @@ public class GeolocalizacaoService {
                     double lon = Double.parseDouble(dados[1]);
                     double precisao = Double.parseDouble(dados[2]);
                     Coordenada coord = enriquecerComEndereco(lat, lon, precisao);
-                    this.cacheCoordenadaAtual = coord;
-                    this.expiraCacheCoordenada = Instant.now().plus(TTL_CACHE_COORDENADA);
+                    CacheEntry<Coordenada> salvo = CacheDiscoJsonFatores.salvar(
+                            "geo", "dispositivo", coord, TTL_CACHE_COORDENADA, false);
+                    this.cacheCoordenadaAtual = salvo.dados();
+                    this.expiraCacheCoordenada = salvo.expiraEm();
                     return Optional.of(coord);
                 }
             }
@@ -85,18 +101,20 @@ public class GeolocalizacaoService {
             System.err.println("[Geolocalização] Aviso no sensor Windows: " + e.getMessage());
         }
 
-        Optional<Coordenada> fallback = obterFallbackPorIp();
-        fallback.ifPresent(c -> {
-            this.cacheCoordenadaAtual = c;
-            this.expiraCacheCoordenada = Instant.now().plus(TTL_CACHE_COORDENADA);
-        });
-        return fallback;
+        Optional<Coordenada> fallbackIp = obterFallbackPorIp();
+        Coordenada resolvida = fallbackIp.orElse(COORDENADA_PADRAO_MANAUS);
+        CacheEntry<Coordenada> salvo = CacheDiscoJsonFatores.salvar(
+                "geo", "dispositivo", resolvida, TTL_CACHE_COORDENADA, fallbackIp.isEmpty());
+        this.cacheCoordenadaAtual = salvo.dados();
+        this.expiraCacheCoordenada = salvo.expiraEm();
+        return Optional.of(resolvida);
     }
 
     private Optional<Coordenada> obterFallbackPorIp() {
         try {
             HttpRequest req = HttpRequest.newBuilder()
                     .uri(URI.create("http://ip-api.com/line/?fields=status,lat,lon,city,region"))
+                    .timeout(Duration.ofSeconds(4))
                     .GET()
                     .build();
             HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());

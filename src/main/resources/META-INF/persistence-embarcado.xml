@@ -33,6 +33,8 @@
         <class>br.com.senac.repository.modal.pagamento.PagamentoAPrazo</class>
         <class>br.com.senac.repository.modal.pagamento.PagamentoParcelado</class>
         <class>br.com.senac.repository.modal.pagamento.ParcelaPagamento</class>
+        <class>br.com.senac.repository.modal.analise.MapeamentoConsumoCliente</class>
+        <class>br.com.senac.repository.modal.analise.MapeamentoEventoSazonal</class>
 
         <properties>
             <property name="jakarta.persistence.jdbc.driver" value="org.h2.Driver"/>

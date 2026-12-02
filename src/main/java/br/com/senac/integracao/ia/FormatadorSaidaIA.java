@@ -226,6 +226,50 @@ public final class FormatadorSaidaIA {
         return formatar(textoBruto).htmlFormatado();
     }
 
+    /**
+     * Limpeza dedicada para a Interface Web e leitura por voz (TTS):
+     * remove tags de terminal ([BOTAO_CONFIRMAR:*]), nomes internos de enums/rotas e quebras artificiais,
+     * mantendo valores em Reais, datas brasileiras e estrutura limpa de leitura.
+     */
+    public static String limparParaChatWeb(String textoBruto) {
+        if (textoBruto == null || textoBruto.isBlank()) {
+            return "";
+        }
+        String limpo = removerAnsi(textoBruto);
+        limpo = sanitizarTextoContraDadosBrutos(limpo);
+        limpo = limpo.replaceAll("\\[BOTAO_CONFIRMAR:[^\\]]*\\]", "")
+                .replaceAll("\\[BOTAO_CANCELAR:[^\\]]*\\]", "")
+                .replaceAll("(?m)^\\s*BANDEJA DE CONTEXTO ATIVA[^\\n]*\\n?", "")
+                .replaceAll("\\(([A-Z0-9_]{6,})\\)", "")
+                .replaceAll("\\bNotaVenda\\b", "Venda")
+                .replaceAll("\\bNotaCompra\\b", "Compra")
+                .replaceAll("\\bNotaPerda\\b", "Perda")
+                .replaceAll("\\bNotaDevolucao\\b", "Devolução")
+                .replaceAll("(?m)^\\s*Responda\\s+'sim'\\s+para\\s+confirmar[^\\n]*$", "Revise os cartões abaixo e clique em Confirmar para salvar.")
+                .replaceAll("(?m)^\\s*Confirma a execução de todas\\?[^\\n]*$", "Revise os cartões abaixo e clique em Confirmar para salvar.");
+
+        // Remove quebras artificiais no meio de frases (mantendo paragrafos e listas com marcadores)
+        String[] paragrafos = limpo.replace("\r\n", "\n").split("\n\n+");
+        StringBuilder sb = new StringBuilder();
+        for (String p : paragrafos) {
+            String pTrim = p.trim();
+            if (pTrim.isEmpty()) continue;
+            if (sb.length() > 0) sb.append("\n\n");
+            String[] linhas = pTrim.split("\n");
+            for (int i = 0; i < linhas.length; i++) {
+                String l = linhas[i].trim();
+                if (l.isEmpty()) continue;
+                boolean ehLista = l.startsWith("•") || l.startsWith("-") || l.startsWith("*")
+                        || l.matches("^\\d+[.)]\\s+.*") || l.startsWith("⚠️") || l.startsWith("✔");
+                if (i > 0) {
+                    sb.append(ehLista ? "\n" : " ");
+                }
+                sb.append(l);
+            }
+        }
+        return sb.toString().replaceAll("[ \\t]{2,}", " ").trim();
+    }
+
     // ==================== CONTADOR DE PALAVRAS E QUEBRA DE LINHA ====================
 
     /**

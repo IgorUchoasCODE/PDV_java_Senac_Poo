@@ -45,7 +45,7 @@ public class ProdutoImagem implements Serializable {
     @Column(name = "tamanho_bytes")
     private Long tamanhoBytes;
 
-    @Column(name = "is_principal", columnDefinition = "TINYINT(1) DEFAULT 0", nullable = false)
+    @Column(name = "is_principal", nullable = false)
     private boolean isPrincipal = false;
 
     @Column(name = "ordem", nullable = false)

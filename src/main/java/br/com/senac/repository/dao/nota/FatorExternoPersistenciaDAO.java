@@ -11,7 +11,9 @@ import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.sql.Timestamp;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -41,9 +43,15 @@ public class FatorExternoPersistenciaDAO implements PadraoDAO<Map<String, Object
         return executarComFallbackReacao(() -> {
             try (EntityManager em = JPAUtil.getEntityManager()) {
                 return em.unwrap(org.hibernate.Session.class).doReturningWork(conn -> {
-                    String sql = "INSERT INTO evento_externo (fonte, id_externo, nome, cidade, uf) VALUES (?, ?, ?, ?, ?) " +
-                            "ON DUPLICATE KEY UPDATE nome = VALUES(nome), coletado_em = NOW()";
-                    try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+                    boolean pg = isPostgres(conn);
+                    String sql = pg
+                            ? "INSERT INTO evento_externo (fonte, id_externo, nome, cidade, uf) VALUES (?, ?, ?, ?, ?) " +
+                              "ON CONFLICT (fonte, id_externo) DO UPDATE SET nome = EXCLUDED.nome, coletado_em = CURRENT_TIMESTAMP"
+                            : "INSERT INTO evento_externo (fonte, id_externo, nome, cidade, uf) VALUES (?, ?, ?, ?, ?) " +
+                              "ON DUPLICATE KEY UPDATE nome = VALUES(nome), coletado_em = NOW()";
+                    try (PreparedStatement ps = pg
+                            ? conn.prepareStatement(sql, new String[]{"id"})
+                            : conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
                         ps.setString(1, String.valueOf(entidade.getOrDefault("fonte", "MANUAL")));
                         ps.setString(2, String.valueOf(entidade.getOrDefault("id_externo", System.currentTimeMillis())));
                         ps.setString(3, String.valueOf(entidade.getOrDefault("nome", "Evento")));
@@ -135,10 +143,10 @@ public class FatorExternoPersistenciaDAO implements PadraoDAO<Map<String, Object
             return em.unwrap(org.hibernate.Session.class).doReturningWork(conn -> {
                 try (PreparedStatement ps = conn.prepareStatement(
                         "SELECT 1 FROM evento_externo WHERE UPPER(cidade) = UPPER(?) AND UPPER(uf) = UPPER(?) " +
-                        "AND coletado_em >= NOW() - INTERVAL ? DAY LIMIT 1")) {
+                        "AND coletado_em >= ? LIMIT 1")) {
                     ps.setString(1, cidade);
                     ps.setString(2, uf);
-                    ps.setInt(3, dias);
+                    ps.setTimestamp(3, Timestamp.valueOf(LocalDateTime.now().minusDays(dias)));
                     try (ResultSet rs = ps.executeQuery()) {
                         return rs.next();
                     }
@@ -156,10 +164,10 @@ public class FatorExternoPersistenciaDAO implements PadraoDAO<Map<String, Object
                 try (PreparedStatement ps = conn.prepareStatement(
                         "SELECT fonte, id_externo, nome, local_nome, bairro, cidade, uf, data_texto, data_inicio, data_fim, " +
                         "distancia_km, url, segmento, situacao, proponente, resumo FROM evento_externo " +
-                        "WHERE UPPER(cidade) = UPPER(?) AND UPPER(uf) = UPPER(?) AND coletado_em >= NOW() - INTERVAL ? DAY")) {
+                        "WHERE UPPER(cidade) = UPPER(?) AND UPPER(uf) = UPPER(?) AND coletado_em >= ?")) {
                     ps.setString(1, cidade);
                     ps.setString(2, uf);
-                    ps.setInt(3, dias);
+                    ps.setTimestamp(3, Timestamp.valueOf(LocalDateTime.now().minusDays(dias)));
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
                             if ("SYMPLA".equals(rs.getString("fonte"))) {
@@ -188,11 +196,21 @@ public class FatorExternoPersistenciaDAO implements PadraoDAO<Map<String, Object
         try (EntityManager em = JPAUtil.getEntityManager()) {
             return em.unwrap(org.hibernate.Session.class).doReturningWork(conn -> {
                 int vinculos = 0;
-                String upsert = "INSERT INTO evento_externo (fonte, id_externo, nome, local_nome, bairro, cidade, uf, data_inicio, data_fim, " +
-                        "data_texto, distancia_km, url, segmento, situacao, proponente, resumo) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) " +
-                        "ON DUPLICATE KEY UPDATE nome = VALUES(nome), distancia_km = VALUES(distancia_km), coletado_em = NOW(), id = LAST_INSERT_ID(id)";
-                try (PreparedStatement ps = conn.prepareStatement(upsert, Statement.RETURN_GENERATED_KEYS);
-                     PreparedStatement lig = conn.prepareStatement("INSERT IGNORE INTO vinculo_evento (id_vinculo, id_evento) VALUES (?, ?)")) {
+                boolean pg = isPostgres(conn);
+                String upsert = pg
+                        ? "INSERT INTO evento_externo (fonte, id_externo, nome, local_nome, bairro, cidade, uf, data_inicio, data_fim, " +
+                          "data_texto, distancia_km, url, segmento, situacao, proponente, resumo) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) " +
+                          "ON CONFLICT (fonte, id_externo) DO UPDATE SET nome = EXCLUDED.nome, distancia_km = EXCLUDED.distancia_km, coletado_em = CURRENT_TIMESTAMP"
+                        : "INSERT INTO evento_externo (fonte, id_externo, nome, local_nome, bairro, cidade, uf, data_inicio, data_fim, " +
+                          "data_texto, distancia_km, url, segmento, situacao, proponente, resumo) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) " +
+                          "ON DUPLICATE KEY UPDATE nome = VALUES(nome), distancia_km = VALUES(distancia_km), coletado_em = NOW(), id = LAST_INSERT_ID(id)";
+                String sqlLig = pg
+                        ? "INSERT INTO vinculo_evento (id_vinculo, id_evento) VALUES (?, ?) ON CONFLICT DO NOTHING"
+                        : "INSERT IGNORE INTO vinculo_evento (id_vinculo, id_evento) VALUES (?, ?)";
+                try (PreparedStatement ps = pg
+                        ? conn.prepareStatement(upsert, new String[]{"id"})
+                        : conn.prepareStatement(upsert, Statement.RETURN_GENERATED_KEYS);
+                     PreparedStatement lig = conn.prepareStatement(sqlLig)) {
                     for (EventoSympla e : sympla) {
                         String[] cu = dividirCidadeUf(e.cidadeUf());
                         LocalDate ini = interpretarDataTexto(e.dataHorario());
@@ -216,13 +234,17 @@ public class FatorExternoPersistenciaDAO implements PadraoDAO<Map<String, Object
     public int vincularEventosRecentes(Long idVinculo, String cidade, String uf, int dias) {
         try (EntityManager em = JPAUtil.getEntityManager()) {
             return em.unwrap(org.hibernate.Session.class).doReturningWork(conn -> {
-                try (PreparedStatement ps = conn.prepareStatement(
-                        "INSERT IGNORE INTO vinculo_evento (id_vinculo, id_evento) SELECT ?, id FROM evento_externo " +
-                        "WHERE UPPER(cidade) = UPPER(?) AND UPPER(uf) = UPPER(?) AND coletado_em >= NOW() - INTERVAL ? DAY")) {
+                boolean pg = isPostgres(conn);
+                String sql = pg
+                        ? "INSERT INTO vinculo_evento (id_vinculo, id_evento) SELECT ?, id FROM evento_externo " +
+                          "WHERE UPPER(cidade) = UPPER(?) AND UPPER(uf) = UPPER(?) AND coletado_em >= ? ON CONFLICT DO NOTHING"
+                        : "INSERT IGNORE INTO vinculo_evento (id_vinculo, id_evento) SELECT ?, id FROM evento_externo " +
+                          "WHERE UPPER(cidade) = UPPER(?) AND UPPER(uf) = UPPER(?) AND coletado_em >= ?";
+                try (PreparedStatement ps = conn.prepareStatement(sql)) {
                     ps.setLong(1, idVinculo);
                     ps.setString(2, cidade);
                     ps.setString(3, uf);
-                    ps.setInt(4, dias);
+                    ps.setTimestamp(4, Timestamp.valueOf(LocalDateTime.now().minusDays(dias)));
                     return ps.executeUpdate();
                 }
             });
@@ -252,8 +274,8 @@ public class FatorExternoPersistenciaDAO implements PadraoDAO<Map<String, Object
             return em.unwrap(org.hibernate.Session.class).doReturningWork(conn -> {
                 int n;
                 try (PreparedStatement up = conn.prepareStatement(
-                        "UPDATE nota n JOIN fila_fator_externo_pendente f ON f.id_nota = n.id SET n.id_vinculo_fator_externo = ? " +
-                        "WHERE f.data_referencia = ? AND f.bloco_horario_6h = ?")) {
+                        "UPDATE nota SET id_vinculo_fator_externo = ? " +
+                        "WHERE id IN (SELECT id_nota FROM fila_fator_externo_pendente WHERE data_referencia = ? AND bloco_horario_6h = ?)")) {
                     up.setLong(1, idVinculo);
                     up.setDate(2, Date.valueOf(data));
                     up.setInt(3, bloco);
@@ -271,6 +293,15 @@ public class FatorExternoPersistenciaDAO implements PadraoDAO<Map<String, Object
     }
 
     // ----------------------------------------------------------------------------------------------------
+
+    private static boolean isPostgres(java.sql.Connection conn) {
+        try {
+            String prod = conn.getMetaData().getDatabaseProductName();
+            return prod != null && prod.toLowerCase(Locale.ROOT).contains("postgres");
+        } catch (Exception e) {
+            return false;
+        }
+    }
 
     private int ligar(PreparedStatement ps, PreparedStatement lig, Long idVinculo) throws java.sql.SQLException {
         ps.executeUpdate();

@@ -334,7 +334,7 @@ public class CarrosselImagensProduto extends VBox {
 
         lblStatusFoto.setText("Salvando foto no banco do produto...");
         lblStatusFoto.setStyle("-fx-font-size: 11px; -fx-font-weight: bold; -fx-text-fill: #1D4ED8;");
-        ponte.executarRotaAsync(RotaSistema.PRODUTO_IMAGEM_ADICIONAR,
+        ponte.executarRotaAsync(RotaSistema.PRODUCE_IMAGEM_ADICIONAR,
                 Map.of("idProduto", idProdutoAtual,
                         "caminhoArquivo", f.getAbsolutePath(),
                         "isPrincipal", chkPrincipalUpload.isSelected() || imagensAtuais.isEmpty()),
@@ -376,7 +376,7 @@ public class CarrosselImagensProduto extends VBox {
         imagensPendentes.clear();
         Thread.ofVirtual().start(() -> {
             for (ImagemPendente p : copia) {
-                ponte.getRoteador().executarEndpoint(RotaSistema.PRODUTO_IMAGEM_ADICIONAR,
+                ponte.getRoteador().executarEndpoint(RotaSistema.PRODUCE_IMAGEM_ADICIONAR,
                         Map.of("idProduto", idNovoProduto,
                                 "caminhoArquivo", p.arquivo().getAbsolutePath(),
                                 "isPrincipal", p.principal()));

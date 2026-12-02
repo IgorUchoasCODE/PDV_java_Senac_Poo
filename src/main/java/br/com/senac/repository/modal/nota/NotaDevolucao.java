@@ -129,7 +129,8 @@ public class NotaDevolucao extends Nota {
     }
 
     public boolean isDevolucaoDentroValidade() {
-        return getItens().stream().allMatch(i -> i.isDentroDaValidade(LocalDate.now()));
+        LocalDate ref = getDataGerada() != null ? getDataGerada().toLocalDate() : LocalDate.now();
+        return getItens().stream().allMatch(i -> i.isDentroDaValidade(ref));
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

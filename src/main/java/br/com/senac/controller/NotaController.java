@@ -71,12 +71,33 @@ public class NotaController {
             String cupomDescontoOpcional,
             BigDecimal valorDescontoCupom,
             java.time.LocalDateTime dataGeradaOpcional) {
+        return emitirVendaFIFO(
+                clienteOuNullParaPadrao,
+                descricaoVenda,
+                produtosEQuantidades,
+                pagamentos,
+                cupomDescontoOpcional,
+                valorDescontoCupom,
+                dataGeradaOpcional,
+                false
+        );
+    }
+
+    public NotaVenda emitirVendaFIFO(
+            Pessoa clienteOuNullParaPadrao,
+            String descricaoVenda,
+            Map<Produto, BigDecimal> produtosEQuantidades,
+            List<NotaPagamento> pagamentos,
+            String cupomDescontoOpcional,
+            BigDecimal valorDescontoCupom,
+            java.time.LocalDateTime dataGeradaOpcional,
+            boolean ajustarLimitesAgregacao) {
 
         NotaVenda venda = new NotaVenda(clienteOuNullParaPadrao, descricaoVenda, dataGeradaOpcional);
         if (cupomDescontoOpcional != null && !cupomDescontoOpcional.isBlank()) {
             venda.aplicarCupomDesconto(cupomDescontoOpcional, valorDescontoCupom);
         }
-        return manageNotas.emitirNotaVendaFIFO(venda, produtosEQuantidades, pagamentos);
+        return manageNotas.emitirNotaVendaFIFO(venda, produtosEQuantidades, pagamentos, ajustarLimitesAgregacao);
     }
 
     /**
@@ -119,6 +140,18 @@ public class NotaController {
         return manageNotas.emitirNotaVendaPorLoteDesejado(venda, lotesDesejadosEQuantidades, pagamentos);
     }
 
+    public NotaVenda emitirVendaMistaLoteEFifo(
+            Pessoa clienteOuNullParaPadrao,
+            String descricaoVenda,
+            Map<Long, BigDecimal> lotesDesejadosEQuantidades,
+            Map<Produto, BigDecimal> itensFifoAutomatico,
+            List<NotaPagamento> pagamentos,
+            java.time.LocalDateTime dataGeradaOpcional) {
+
+        NotaVenda venda = new NotaVenda(clienteOuNullParaPadrao, descricaoVenda, dataGeradaOpcional);
+        return manageNotas.emitirNotaVendaMistaLoteEFifo(venda, lotesDesejadosEQuantidades, itensFifoAutomatico, pagamentos);
+    }
+
     /**
      * Rota de execução direta da Stored Procedure MySQL sp_consumir_estoque_fifo.
      */
@@ -144,8 +177,23 @@ public class NotaController {
             Map<Item<? extends Produto>, BigDecimal> itensDevolvidosEQuantidades,
             String motivoDevolucao,
             boolean produtoImproprioGeraPerdaFornecedor) {
+        return registrarDevolucaoVenda(
+                notaVendaOriginal,
+                itensDevolvidosEQuantidades,
+                motivoDevolucao,
+                produtoImproprioGeraPerdaFornecedor,
+                null
+        );
+    }
 
-        NotaDevolucao devolucao = new NotaDevolucao(notaVendaOriginal, motivoDevolucao);
+    public NotaDevolucao registrarDevolucaoVenda(
+            NotaVenda notaVendaOriginal,
+            Map<Item<? extends Produto>, BigDecimal> itensDevolvidosEQuantidades,
+            String motivoDevolucao,
+            boolean produtoImproprioGeraPerdaFornecedor,
+            java.time.LocalDateTime dataGeradaOpcional) {
+
+        NotaDevolucao devolucao = new NotaDevolucao(notaVendaOriginal, motivoDevolucao, dataGeradaOpcional);
         for (Map.Entry<Item<? extends Produto>, BigDecimal> entry : itensDevolvidosEQuantidades.entrySet()) {
             devolucao.adicionarItemDevolvido(entry.getKey(), entry.getValue());
         }
@@ -153,6 +201,9 @@ public class NotaController {
 
         if (produtoImproprioGeraPerdaFornecedor) {
             NotaPerda perdaPosVenda = devolucao.gerarNotaPerdaPosVenda("PERDA_POS_VENDA_VALIDADE", motivoDevolucao);
+            if (dataGeradaOpcional != null) {
+                perdaPosVenda.setDataGerada(dataGeradaOpcional);
+            }
             manageNotas.vincularFatoresExternosNaNota(perdaPosVenda);
         }
         return manageNotas.emitirNotaDevolucao(devolucao);

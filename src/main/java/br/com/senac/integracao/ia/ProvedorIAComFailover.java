@@ -15,8 +15,10 @@ public class ProvedorIAComFailover implements ProvedorIA {
 
     private final List<ProvedorIA> cadeiaProvedores;
     private volatile ProvedorIA ultimoProvedorSucesso;
+    private volatile String ultimoFailoverInfo = "";
     private final java.util.Map<String, Long> cooldownsAteMs = new java.util.concurrent.ConcurrentHashMap<>();
     private static final long COOLDOWN_PADRAO_MS = 60_000L;
+    private static final long COOLDOWN_AUTH_MS = 120_000L;
 
     public ProvedorIAComFailover(List<ProvedorIA> provedores) {
         if (provedores == null || provedores.isEmpty()) {
@@ -32,6 +34,10 @@ public class ProvedorIAComFailover implements ProvedorIA {
 
     public ProvedorIA getProvedorAtivoAtual() {
         return ultimoProvedorSucesso != null ? ultimoProvedorSucesso : cadeiaProvedores.get(0);
+    }
+
+    public String getUltimoFailoverInfo() {
+        return ultimoFailoverInfo != null ? ultimoFailoverInfo : "";
     }
 
     @Override
@@ -78,6 +84,7 @@ public class ProvedorIAComFailover implements ProvedorIA {
             cooldownsAteMs.clear();
         }
 
+        ProvedorIA primario = cadeiaProvedores.get(0);
         for (ProvedorIA provedor : cadeiaProvedores) {
             if (pedidoEnriquecido.anexo() != null && !provedor.suportaMidia()) {
                 continue;
@@ -95,15 +102,27 @@ public class ProvedorIAComFailover implements ProvedorIA {
                 RespostaIA resposta = provedor.conversar(pedidoEnriquecido);
                 this.ultimoProvedorSucesso = provedor;
                 cooldownsAteMs.remove(provedor.getId());
+                if (!provedor.getId().equals(primario.getId()) && !errosTentativas.isEmpty()) {
+                    this.ultimoFailoverInfo = "Troca automática: " + primario.getId() + " -> " + provedor.getId();
+                } else if (provedor.getId().equals(primario.getId())) {
+                    this.ultimoFailoverInfo = "";
+                }
                 return resposta;
             } catch (Exception ex) {
-                cooldownsAteMs.put(provedor.getId(), System.currentTimeMillis() + COOLDOWN_PADRAO_MS);
+                long cooldownMs = ehErroAuth(ex) ? COOLDOWN_AUTH_MS : (ehErroTransitorio(ex) ? COOLDOWN_PADRAO_MS : 15_000L);
+                cooldownsAteMs.put(provedor.getId(), System.currentTimeMillis() + cooldownMs);
                 errosTentativas.add(provedor.getId() + ": " + ex.getMessage());
             }
         }
 
         throw new RuntimeException("Nenhum provedor de IA na cadeia de failover conseguiu responder. Tentativas: "
                 + String.join(" -> ", errosTentativas));
+    }
+
+    private boolean ehErroAuth(Exception ex) {
+        if (ex == null || ex.getMessage() == null) return false;
+        String m = ex.getMessage().toLowerCase(java.util.Locale.ROOT);
+        return m.contains("401") || m.contains("403") || m.contains("recusada") || m.contains("chave");
     }
 
     /**
@@ -122,5 +141,14 @@ public class ProvedorIAComFailover implements ProvedorIA {
             }
         }
         return original;
+    }
+
+    private boolean ehErroTransitorio(Exception ex) {
+        if (ex == null || ex.getMessage() == null) return true;
+        String m = ex.getMessage().toLowerCase(java.util.Locale.ROOT);
+        if (m.contains("http 400") || m.contains("http 422") || m.contains("json")) {
+            return false;
+        }
+        return true;
     }
 }

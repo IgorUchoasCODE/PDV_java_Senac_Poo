@@ -4,7 +4,9 @@ import br.com.senac.repository.dao.JPAUtil;
 import br.com.senac.repository.dao.PadraoDAO;
 import br.com.senac.repository.modal.nota.Item;
 import br.com.senac.repository.modal.nota.Nota;
+import br.com.senac.repository.modal.nota.NotaDevolucao;
 import br.com.senac.repository.modal.nota.NotaPerda;
+import br.com.senac.repository.modal.pagamento.NotaPagamento;
 import br.com.senac.repository.modal.produto.Produto;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityTransaction;
@@ -43,7 +45,7 @@ public class NotaDAO implements PadraoDAO<Nota, Long> {
                             "SELECT DISTINCT n FROM Nota n LEFT JOIN FETCH n.itens LEFT JOIN FETCH n.pessoa ORDER BY n.dataGerada DESC",
                             Nota.class)
                     .getResultList();
-            lista.forEach(this::inicializarGrafoNotaParaEndpoint);
+            lista.forEach(n -> inicializarGrafoNotaParaEndpoint(em, n, new java.util.HashSet<>()));
             return lista;
         } catch (Exception e) {
             return List.of();
@@ -110,12 +112,22 @@ public class NotaDAO implements PadraoDAO<Nota, Long> {
                     }
                 }
             }
+            if (nota.getItens() != null) {
+                for (Item<? extends Produto> it : nota.getItens()) {
+                    if (it.getNota() == null) {
+                        it.setNota(nota);
+                    }
+                    if (it.getItemOrigem() != null && it.getItemOrigem().getId() != null && !em.contains(it.getItemOrigem())) {
+                        it.setItemOrigem(em.find(Item.class, it.getItemOrigem().getId()));
+                    }
+                }
+            }
             if (nota.getId() == null) {
                 em.persist(nota);
             } else {
                 nota = em.merge(nota);
             }
-            inicializarGrafoNotaParaEndpoint(nota);
+            inicializarGrafoNotaParaEndpoint(em, nota, new java.util.HashSet<>());
             tx.commit();
             return nota;
         } catch (Exception e) {
@@ -553,7 +565,7 @@ public class NotaDAO implements PadraoDAO<Nota, Long> {
                             Nota.class)
                     .setParameter("id", id)
                     .getSingleResult();
-            inicializarGrafoNotaParaEndpoint(nota);
+            inicializarGrafoNotaParaEndpoint(em, nota, new java.util.HashSet<>());
             return nota;
         } catch (Exception e) {
             return null;
@@ -567,7 +579,7 @@ public class NotaDAO implements PadraoDAO<Nota, Long> {
                             "LEFT JOIN FETCH n.itens LEFT JOIN FETCH n.pessoa ORDER BY n.dataGerada DESC",
                             classeTipoNota)
                     .getResultList();
-            lista.forEach(this::inicializarGrafoNotaParaEndpoint);
+            lista.forEach(n -> inicializarGrafoNotaParaEndpoint(em, n, new java.util.HashSet<>()));
             return lista;
         }
     }
@@ -589,7 +601,7 @@ public class NotaDAO implements PadraoDAO<Nota, Long> {
                             Nota.class)
                     .setParameter("idPessoa", idPessoa)
                     .getResultList();
-            lista.forEach(this::inicializarGrafoNotaParaEndpoint);
+            lista.forEach(n -> inicializarGrafoNotaParaEndpoint(em, n, new java.util.HashSet<>()));
             return lista;
         } catch (Exception e) {
             return List.of();
@@ -612,7 +624,7 @@ public class NotaDAO implements PadraoDAO<Nota, Long> {
             List<T> filtradas = new java.util.ArrayList<>();
             for (T nota : todas) {
                 if (notaPossuiProdutoVencido(nota)) {
-                    inicializarGrafoNotaParaEndpoint(nota);
+                    inicializarGrafoNotaParaEndpoint(em, nota, new java.util.HashSet<>());
                     filtradas.add(nota);
                 }
             }
@@ -647,10 +659,20 @@ public class NotaDAO implements PadraoDAO<Nota, Long> {
      * Inicializa preventivamente as associações e coleções LAZY da Nota dentro da sessão JPA ativa,
      * evitando LazyInitializationException quando consumida por telas JavaFX, CLI Inline ou IA Gemini.
      */
-    private void inicializarGrafoNotaParaEndpoint(Nota n) {
+    private void inicializarGrafoNotaParaEndpoint(EntityManager em, Nota n, java.util.Set<Long> visitadas) {
         if (n == null) return;
-        if (n.getPessoa() != null && n.getPessoa().getRegistros() != null) {
-            n.getPessoa().getRegistros().size();
+        Long id = n.getId();
+        if (id != null && !visitadas.add(id)) {
+            return;
+        }
+        if (em != null && id != null && !em.contains(n)) {
+            n = em.find(Nota.class, id);
+            if (n == null) return;
+        }
+        if (n.getPessoa() != null && (em == null || em.contains(n.getPessoa()) || org.hibernate.Hibernate.isInitialized(n.getPessoa().getRegistros()))) {
+            if (n.getPessoa().getRegistros() != null) {
+                n.getPessoa().getRegistros().size();
+            }
         }
         if (n.getVinculoFatorExterno() != null) {
             n.getVinculoFatorExterno().getChaveSnapshot();
@@ -664,15 +686,12 @@ public class NotaDAO implements PadraoDAO<Nota, Long> {
                 if (item.getItemOrigem() != null) {
                     item.getItemOrigem().getValor();
                     if (item.getItemOrigem().getNota() != null) {
-                        item.getItemOrigem().getNota().getId();
-                        if (item.getItemOrigem().getNota().getPessoa() != null) {
-                            item.getItemOrigem().getNota().getPessoa().getNome();
-                        }
+                        inicializarGrafoNotaParaEndpoint(em, item.getItemOrigem().getNota(), visitadas);
                     }
                     if (item.getItemOrigem().getItemOrigem() != null) {
                         item.getItemOrigem().getItemOrigem().getValor();
                         if (item.getItemOrigem().getItemOrigem().getNota() != null) {
-                            item.getItemOrigem().getItemOrigem().getNota().getId();
+                            inicializarGrafoNotaParaEndpoint(em, item.getItemOrigem().getItemOrigem().getNota(), visitadas);
                         }
                     }
                 }
@@ -690,34 +709,59 @@ public class NotaDAO implements PadraoDAO<Nota, Long> {
             }
         }
         if (n instanceof br.com.senac.repository.modal.nota.NotaVenda nv && nv.getDevolucoes() != null) {
-            nv.getDevolucoes().size();
+            for (NotaDevolucao d : nv.getDevolucoes()) {
+                inicializarGrafoNotaParaEndpoint(em, d, visitadas);
+            }
         }
         if (n instanceof br.com.senac.repository.modal.nota.NotaCompra nc && nc.getNotasPerdaAbatidas() != null) {
-            nc.getNotasPerdaAbatidas().size();
+            for (NotaPerda np : nc.getNotasPerdaAbatidas()) {
+                inicializarGrafoNotaParaEndpoint(em, np, visitadas);
+            }
         }
         if (n instanceof br.com.senac.repository.modal.nota.NotaDevolucao nd) {
             if (nd.getNotaVenda() != null) {
-                nd.getNotaVenda().getId();
-                if (nd.getNotaVenda().getPessoa() != null) nd.getNotaVenda().getPessoa().getNome();
+                inicializarGrafoNotaParaEndpoint(em, nd.getNotaVenda(), visitadas);
             }
             if (nd.getNotaPerdaGerada() != null) {
-                inicializarGrafoNotaParaEndpoint(nd.getNotaPerdaGerada());
+                inicializarGrafoNotaParaEndpoint(em, nd.getNotaPerdaGerada(), visitadas);
             }
         }
         if (n instanceof NotaPerda np) {
             if (np.getNotaCompraOrigem() != null) {
-                np.getNotaCompraOrigem().getId();
-                if (np.getNotaCompraOrigem().getPessoa() != null) np.getNotaCompraOrigem().getPessoa().getNome();
+                inicializarGrafoNotaParaEndpoint(em, np.getNotaCompraOrigem(), visitadas);
             }
             if (np.getNotaCompraAbatimento() != null) {
-                np.getNotaCompraAbatimento().getId();
+                inicializarGrafoNotaParaEndpoint(em, np.getNotaCompraAbatimento(), visitadas);
             }
             if (np.getNotaDevolucao() != null) {
-                np.getNotaDevolucao().getId();
-                if (np.getNotaDevolucao().getNotaVenda() != null) {
-                    np.getNotaDevolucao().getNotaVenda().getId();
-                }
+                inicializarGrafoNotaParaEndpoint(em, np.getNotaDevolucao(), visitadas);
             }
+        }
+    }
+
+    /**
+     * Persiste a atualização de um título/parcela de pagamento (ex.: gravação de {@code data_quitacao} no banco).
+     */
+    public NotaPagamento atualizarPagamento(NotaPagamento pagamento) {
+        if (pagamento == null || pagamento.getId() == null) {
+            return pagamento;
+        }
+        EntityManager em = JPAUtil.getEntityManager();
+        EntityTransaction tx = em.getTransaction();
+        try {
+            tx.begin();
+            NotaPagamento atualizado = em.merge(pagamento);
+            if (atualizado instanceof br.com.senac.repository.modal.pagamento.PagamentoParcelado pp
+                    && pp.getParcelas() != null) {
+                pp.getParcelas().size();
+            }
+            tx.commit();
+            return atualizado;
+        } catch (Exception e) {
+            if (tx.isActive()) tx.rollback();
+            throw e;
+        } finally {
+            em.close();
         }
     }
 }

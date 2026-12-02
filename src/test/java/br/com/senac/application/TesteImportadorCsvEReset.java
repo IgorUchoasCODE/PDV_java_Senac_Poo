@@ -44,6 +44,7 @@ public class TesteImportadorCsvEReset {
         try {
             testarLeitorCsv();
             testarImportacaoCsvViaRotas();
+            testarIntegracaoDadosReaisDryRunEFluxoCompleto();
             testarResetRestritoBloqueioEExecucaoIsolada();
             testarRotaResetOcultaParaGemini();
         } catch (Exception e) {
@@ -207,6 +208,58 @@ public class TesteImportadorCsvEReset {
             validar(qtdPessoas == 1L && clientePadrao != null, "Reset H2 manteve apenas o Cliente Padrão");
             validar(qtdUm == 10L, "Reset H2 manteve as 10 Unidades de Medida fundamentais");
             validar(qtdFp == 8L, "Reset H2 manteve as 8 Formas de Pagamento fundamentais");
+        }
+    }
+
+    private static void testarIntegracaoDadosReaisDryRunEFluxoCompleto() throws Exception {
+        IntegrarDadosReaisClientesPagamentos script = new IntegrarDadosReaisClientesPagamentos();
+
+        // 1. Dry-run read-only no arquivo CSV real (se presente na máquina)
+        Path csvReal = java.nio.file.Paths.get(
+                System.getProperty("user.home"), "OneDrive", "Documentos", "testesDadosReais18M--1.csv"
+        );
+        if (Files.exists(csvReal)) {
+            IntegrarDadosReaisClientesPagamentos.DiagnosticoCsv diag = script.analisarCsvSemGravar(csvReal);
+            validar(diag.totalLinhasValidas() > 8000, "Dry-run CSV real leu > 8000 linhas válidas (" + diag.totalLinhasValidas() + ")");
+            validar(diag.totalDevolucoes() == 13, "Dry-run CSV real detectou 13 devoluções (qtd < 0): " + diag.totalDevolucoes());
+            validar(diag.fornecedores() == 7, "Dry-run CSV real identificou 7 fornecedores: " + diag.fornecedores());
+            validar(diag.produtos() == 5, "Dry-run CSV real identificou 5 produtos: " + diag.produtos());
+            validar(diag.linhasCorrigidasAutomaticamente() >= 1, "Dry-run CSV real corrigiu quantidade corrompida");
+            validar(java.time.LocalDate.of(2025, 1, 1).equals(diag.dataInicial()),
+                    "Dry-run CSV real dataInicial=2025-01-01 (obtido: " + diag.dataInicial() + ")");
+            validar(java.time.LocalDate.of(2026, 11, 10).equals(diag.dataFinal()),
+                    "Dry-run CSV real dataFinal=2026-11-10 (obtido: " + diag.dataFinal() + ")");
+        }
+
+        // 2. Execução isolada (sem resetar o banco) com CSV temporário cobrindo todos os casos de borda
+        String sufixo = String.valueOf(System.currentTimeMillis() % 100000);
+        String prodTeste = "OVO TESTE CSV " + sufixo;
+        String fornTeste = "Fornecedor Integracao " + sufixo;
+        Path tmpCsv = Files.createTempFile("pdv_integracao_18m_" + sufixo + "_", ".csv");
+        try {
+            // Ordem decrescente (mais recente no topo) como o CSV real
+            String conteudo = String.join("\n",
+                    "atacado;cliente;produto;quantidade; valor total ; lucro ;data",
+                    ";Naldo;pix;pagamento; R$ 99,00 ; R$ - ;10/11",
+                    "avulso;aleatório;" + prodTeste + ";1; R$ - ;-R$ 10,00 ;10/11",
+                    "avulso;aleatório;" + prodTeste + ";-1; R$ 18,00 ;-R$ 3,00 ;10/11",
+                    "avulso;naldo;" + prodTeste + ";2;-R$ 30,00 ; R$ 6,00 ;10/11",
+                    "avulso;Naldo;" + prodTeste + ";2;-R$ 36,00 ; R$ 8,00 ;10/11",
+                    "entrada;" + fornTeste + ";" + prodTeste + ";12; R$ - ; ;10/11",
+                    "avulso;Naldo;" + prodTeste + ";2;-R$ 33,00 ; R$ 6,00 ;9/11",
+                    "avulso;aleatório;" + prodTeste + ";2;-R$ 36,00 ; R$ 8,00 ;9/11",
+                    "entrada;" + fornTeste + ";" + prodTeste + ";12; R$ 120,00 ; ;9/11"
+            );
+            Files.writeString(tmpCsv, conteudo, StandardCharsets.UTF_8);
+
+            IntegrarDadosReaisClientesPagamentos.ResumoInjecao resumo = script.executar(tmpCsv, false);
+            validar(resumo.avisosOuFalhas() == 0, "IntegrarDadosReaisClientesPagamentos executou sem avisos/falhas: " + resumo.formatar());
+            validar(resumo.clientesCadastrados() == 1, "Naldo e naldo unificados em 1 cliente canônico: " + resumo.clientesCadastrados());
+            validar(resumo.devolucoesRegistradas() >= 1, "Devolução (qtd=-1) registrada com sucesso: " + resumo.devolucoesRegistradas());
+            validar(resumo.baixasPerdaExecutadas() == 1, "Baixa de perda (valor=0, lucro<0) executada: " + resumo.baixasPerdaExecutadas());
+            validar(resumo.pagamentosClientesQuitados() >= 2, "Pagamento único quitou FIFO múltiplas notas do cliente: " + resumo.pagamentosClientesQuitados());
+        } finally {
+            Files.deleteIfExists(tmpCsv);
         }
     }
 

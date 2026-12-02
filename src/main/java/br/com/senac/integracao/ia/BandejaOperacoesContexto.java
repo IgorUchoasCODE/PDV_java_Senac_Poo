@@ -102,6 +102,22 @@ public class BandejaOperacoesContexto {
      * Adiciona uma nova instrução ou atualiza uma instrução pendente compatível na bandeja.
      */
     public synchronized ItemBandeja adicionarOuAtualizar(RotaSistema rota, Map<String, Object> params, String descricaoAmigavel) {
+        if (rota == RotaSistema.PRODUTO_UNIDADE_CADASTRAR && params != null && params.get("sigla") != null) {
+            String siglaNova = String.valueOf(params.get("sigla")).trim().toUpperCase(Locale.ROOT);
+            for (ItemBandeja existente : itens) {
+                if (existente.getRota() == RotaSistema.PRODUTO_UNIDADE_CADASTRAR
+                        && existente.getParametros() != null
+                        && existente.getParametros().get("sigla") != null
+                        && siglaNova.equalsIgnoreCase(String.valueOf(existente.getParametros().get("sigla")).trim())) {
+                    List<String> falt = ManualInstrucoesIA.obrigatoriosFaltando(rota, params);
+                    existente.mesclarParametros(params, falt);
+                    if (descricaoAmigavel != null && !descricaoAmigavel.isBlank()) {
+                        existente.setDescricaoAmigavel(descricaoAmigavel);
+                    }
+                    return existente;
+                }
+            }
+        }
         // Procura se já existe um item pendente da mesma rota que possa ser complementado
         ItemBandeja pendenteCompativel = itens.stream()
                 .filter(i -> i.isPendente() && i.getRota() == rota)

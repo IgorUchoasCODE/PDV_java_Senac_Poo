@@ -155,6 +155,6 @@ public class PagamentoController {
     }
 
     public void quitarParcelaEspecifica(PagamentoParcelado pagamentoParcelado, int numeroParcela, LocalDateTime dataHoraQuitacao) {
-        pagamentoParcelado.quitarParcela(numeroParcela, dataHoraQuitacao);
+        manageNotas.processarQuitacaoParcela(pagamentoParcelado, numeroParcela, dataHoraQuitacao);
     }
 }

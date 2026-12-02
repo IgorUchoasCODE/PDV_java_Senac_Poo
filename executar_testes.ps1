@@ -69,31 +69,37 @@ if ($testSources.Count -gt 0) {
 }
 
 $fullCp = "$buildDir\classes;$buildDir\test-classes;$cp"
+$jvmTestArgs = @(
+    "-Dfile.encoding=UTF-8",
+    "-DSAZONALISEI_DB_MODE=h2",
+    "-DSAZONALISEI_DB_URL=jdbc:h2:mem:sazonalisei_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;DB_CLOSE_DELAY=-1",
+    "-DSAZONALISEI_CACHE_DIR=$buildDir\cache_test"
+)
 
 Write-Host "--- Executando Teste de Todas as Rotas (TesteEndpointsControllers) ---" -ForegroundColor Cyan
-& java "-Dfile.encoding=UTF-8" -cp "$fullCp" br.com.senac.application.TesteEndpointsControllers
+& java @jvmTestArgs -cp "$fullCp" br.com.senac.application.TesteEndpointsControllers
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "--- Executando Teste da Bandeja de Contexto e Emissão de Notas (TesteBandejaContexto) ---" -ForegroundColor Cyan
-& java "-Dfile.encoding=UTF-8" -cp "$fullCp" br.com.senac.application.TesteBandejaContexto
+& java @jvmTestArgs -cp "$fullCp" br.com.senac.application.TesteBandejaContexto
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "--- Executando Teste da Bandeja Passo a Passo (TesteBandejaPassoAPasso) ---" -ForegroundColor Cyan
-& java "-Dfile.encoding=UTF-8" -cp "$fullCp" br.com.senac.application.TesteBandejaPassoAPasso
+& java @jvmTestArgs -cp "$fullCp" br.com.senac.application.TesteBandejaPassoAPasso
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "--- Executando Teste de Simulação e Perguntas na Bandeja (TesteSimulacaoBandeja) ---" -ForegroundColor Cyan
-& java "-Dfile.encoding=UTF-8" -cp "$fullCp" br.com.senac.application.TesteSimulacaoBandeja
+& java @jvmTestArgs -cp "$fullCp" br.com.senac.application.TesteSimulacaoBandeja
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "--- Executando Teste do Parser AST e Pré-processador (TesteParserEPreProcessador) ---" -ForegroundColor Cyan
-& java "-Dfile.encoding=UTF-8" -cp "$fullCp" br.com.senac.application.TesteParserEPreProcessador
+& java @jvmTestArgs -cp "$fullCp" br.com.senac.application.TesteParserEPreProcessador
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "--- Executando Teste do Importador CSV e Reset Restrito (TesteImportadorCsvEReset) ---" -ForegroundColor Cyan
-& java "-Dfile.encoding=UTF-8" -cp "$fullCp" br.com.senac.application.TesteImportadorCsvEReset
+& java @jvmTestArgs -cp "$fullCp" br.com.senac.application.TesteImportadorCsvEReset
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "--- Executando Teste de Contexto: Prompt Longo e Validação 3 Fases (TesteFluxoPromptLongoEValidacao) ---" -ForegroundColor Cyan
-& java "-Dfile.encoding=UTF-8" -cp "$fullCp" br.com.senac.application.TesteFluxoPromptLongoEValidacao
+& java @jvmTestArgs -cp "$fullCp" br.com.senac.application.TesteFluxoPromptLongoEValidacao
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

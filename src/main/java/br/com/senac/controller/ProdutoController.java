@@ -1,11 +1,17 @@
 package br.com.senac.controller;
 
+import br.com.senac.repository.dao.JPAUtil;
 import br.com.senac.repository.dao.produto.ProdutoDAO;
 import br.com.senac.repository.dao.produto.UmDAO;
+import br.com.senac.repository.modal.nota.Item;
+import br.com.senac.repository.modal.nota.NotaCompra;
 import br.com.senac.repository.modal.produto.*;
 import br.com.senac.service.EstoqueManage;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityTransaction;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -157,6 +163,41 @@ public class ProdutoController {
         estoqueManage.montarConjunto(kit, comp, quantidadeComponente);
     }
 
+    public Produto sincronizarComponentesKit(Long idProdutoKit, java.util.Map<Long, BigDecimal> novosComponentes) {
+        try (EntityManager em = JPAUtil.getEntityManager()) {
+            EntityTransaction tx = em.getTransaction();
+            try {
+                tx.begin();
+                Produto kit = em.find(Produto.class, idProdutoKit);
+                if (kit == null) {
+                    throw new IllegalArgumentException("Produto/Kit não encontrado (ID: " + idProdutoKit + ").");
+                }
+                kit.getItensConjunto().clear();
+                em.flush();
+                if (novosComponentes != null) {
+                    for (java.util.Map.Entry<Long, BigDecimal> entry : novosComponentes.entrySet()) {
+                        Long idComp = entry.getKey();
+                        BigDecimal qtd = entry.getValue();
+                        if (idComp == null || idComp.equals(idProdutoKit) || qtd == null || qtd.compareTo(BigDecimal.ZERO) <= 0) {
+                            continue;
+                        }
+                        Produto comp = em.find(Produto.class, idComp);
+                        if (comp != null) {
+                            kit.adicionarItemConjunto(comp, qtd);
+                        }
+                    }
+                }
+                kit.setConjunto(!kit.getItensConjunto().isEmpty());
+                Produto salvo = em.merge(kit);
+                tx.commit();
+                return salvo;
+            } catch (Exception e) {
+                if (tx.isActive()) tx.rollback();
+                throw e;
+            }
+        }
+    }
+
     // ==================== ROTAS DE CONSULTA DE CATÁLOGO ====================
 
     public Produto buscarPorId(Long id) {
@@ -236,6 +277,82 @@ public class ProdutoController {
             p.setDescricao(novaDescricao.trim());
         }
         return produtoDAO.atualizar(p);
+    }
+
+    /**
+     * Atualiza a durabilidade padrão (em dias) do produto e, opcionalmente, recalcula/define a data de validade
+     * dos lotes de compra ativos (saldo disponível > 0) em estoque.
+     */
+    public Produto atualizarDurabilidadeEValidadeLotes(
+            Long idProduto,
+            String nomeOuTermo,
+            Integer durabilidadeDias,
+            LocalDate dataValidadeFixa,
+            boolean atualizarLotesExistentes) {
+        Produto p = resolverPorIdOuNome(idProduto, nomeOuTermo);
+        if (p == null) {
+            throw new IllegalArgumentException("Produto não encontrado para atualizar durabilidade/validade.");
+        }
+        if (durabilidadeDias != null) {
+            p.setDurabilidadeDias(durabilidadeDias > 0 ? durabilidadeDias : null);
+            p = produtoDAO.atualizar(p);
+        }
+        if (atualizarLotesExistentes && (dataValidadeFixa != null || (durabilidadeDias != null && durabilidadeDias > 0))) {
+            aplicarValidadeAosLotesAtivos(p.getId(), durabilidadeDias, dataValidadeFixa);
+        }
+        return produtoDAO.buscarPorId(p.getId());
+    }
+
+    private void aplicarValidadeAosLotesAtivos(Long idProduto, Integer durabilidadeDias, LocalDate dataFixa) {
+        if (idProduto == null) return;
+        try (EntityManager em = JPAUtil.getEntityManager()) {
+            EntityTransaction tx = em.getTransaction();
+            tx.begin();
+            try {
+                List<Item<?>> lotes = em.createQuery(
+                                "SELECT i FROM Item i JOIN i.nota n WHERE i.produto.id = :idProd " +
+                                "AND TYPE(n) = br.com.senac.repository.modal.nota.NotaCompra AND i.quantidadeDisponivel > 0",
+                                (Class<Item<?>>) (Class<?>) Item.class)
+                        .setParameter("idProd", idProduto)
+                        .getResultList();
+                LocalDate hoje = LocalDate.now();
+                for (Item<?> lote : lotes) {
+                    LocalDate novaData = dataFixa != null
+                            ? dataFixa
+                            : (lote.getData() != null ? lote.getData().toLocalDate() : hoje).plusDays(durabilidadeDias);
+                    lote.setDataValidade(novaData);
+                    em.merge(lote);
+                }
+                tx.commit();
+            } catch (Exception e) {
+                if (tx.isActive()) tx.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /** Atualiza diretamente a data de validade de um lote específico em estoque. */
+    public Item<?> atualizarValidadeLote(Long idLote, LocalDate novaValidade) {
+        if (idLote == null) {
+            throw new IllegalArgumentException("Informe o ID do lote.");
+        }
+        try (EntityManager em = JPAUtil.getEntityManager()) {
+            EntityTransaction tx = em.getTransaction();
+            tx.begin();
+            try {
+                Item<?> lote = em.find(Item.class, idLote);
+                if (lote == null) {
+                    throw new IllegalArgumentException("Lote #" + idLote + " não encontrado.");
+                }
+                lote.setDataValidade(novaValidade);
+                Item<?> atualizado = em.merge(lote);
+                tx.commit();
+                return atualizado;
+            } catch (Exception e) {
+                if (tx.isActive()) tx.rollback();
+                throw e;
+            }
+        }
     }
 
     // ==================== CHAVE ÚNICA (NOME + UNIDADE + CONJUNTO) ====================
