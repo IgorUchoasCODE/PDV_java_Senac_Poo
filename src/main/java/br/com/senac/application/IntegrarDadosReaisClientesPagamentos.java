@@ -1402,10 +1402,18 @@ public class IntegrarDadosReaisClientesPagamentos {
 
     private String normalizarChaveNome(String bruto) {
         if (bruto == null) return "";
-        return bruto.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        String norm = bruto.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        if (norm.equals("naldo") || norm.equals("lanche do naldo") || norm.equals("naldo lanche")) {
+            return "naldo lanche";
+        }
+        return norm;
     }
 
     private String resolverNomeExibicaoCanonico(Map<String, String> mapa, String chave, String candidatoBruto) {
+        if ("naldo lanche".equals(chave)) {
+            mapa.put(chave, "Naldo Lanche");
+            return "Naldo Lanche";
+        }
         String limpo = candidatoBruto != null ? candidatoBruto.trim().replaceAll("\\s+", " ") : "";
         if (limpo.isEmpty()) {
             return mapa.getOrDefault(chave, chave);

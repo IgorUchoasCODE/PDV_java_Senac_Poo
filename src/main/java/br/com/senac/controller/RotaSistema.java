@@ -24,7 +24,7 @@ public enum RotaSistema {
     PRODUTO_BUSCAR_UNICO("PRODUTO", "/produtos/buscar-unico", "Busca padrão de um único produto por ID ou Nome indexado para leitura da IA"),
     PRODUTO_ESTOQUE_VALIDO_BUSCAR_UNICO("PRODUTO", "/produtos/estoque-valido/buscar-unico", "Busca um único produto que possua estoque válido (saldo FIFO > 0 e dentro da validade)"),
     PRODUTO_ESTOQUE_VALIDO_LISTAR("PRODUTO", "/produtos/estoque-valido/listar", "Lista todos os produtos que possuem estoque válido (saldo disponível e não vencidos)"),
-    PRODUTO_CATALOGO_ATUALIZAR("PRODUTO", "/produtos/catalogo/atualizar", "Atualiza o nome e descrição cadastrais de um produto no catálogo"),
+    PRODUTO_CATALOGO_ATUALIZAR("PRODUTO", "/produtos/catalogo/atualizar", "Atualiza nome, descrição, unidade de medida (siglaUnidade) e durabilidade de um produto no catálogo"),
     PRODUTO_CATALOGO_ATUALIZAR_PRECO("PRODUTO", "/produtos/catalogo/atualizar-preco", "Atualiza o preço de venda de um produto no catálogo"),
     PRODUTO_CATALOGO_EXCLUIR("PRODUTO", "/produtos/catalogo/excluir", "Exclui definitivamente um produto do catálogo pelo ID"),
     PRODUCE_IMAGEM_ADICIONAR("PRODUTO", "/produtos/imagens/adicionar", "Adiciona imagem ao produto com nome único e validação de formatos (PNG, JPG, JPEG, WEBP, GIF, SVG, BMP)"),

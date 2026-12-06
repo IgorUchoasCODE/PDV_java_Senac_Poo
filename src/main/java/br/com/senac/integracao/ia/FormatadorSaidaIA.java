@@ -246,9 +246,26 @@ public final class FormatadorSaidaIA {
                 .replaceAll("\\bNotaPerda\\b", "Perda")
                 .replaceAll("\\bNotaDevolucao\\b", "Devolução")
                 .replaceAll("(?m)^\\s*Responda\\s+'sim'\\s+para\\s+confirmar[^\\n]*$", "Revise os cartões abaixo e clique em Confirmar para salvar.")
-                .replaceAll("(?m)^\\s*Confirma a execução de todas\\?[^\\n]*$", "Revise os cartões abaixo e clique em Confirmar para salvar.");
+                .replaceAll("(?m)^\\s*Confirma a execução de todas\\?[^\\n]*$", "Revise os cartões abaixo e clique em Confirmar para salvar.")
+                // Remove marcacao Markdown e emojis comuns para manter o chat limpo
+                .replaceAll("(?m)^\\s{0,3}#{1,6}\\s+", "")
+                .replace("**", "")
+                .replace("__", "")
+                .replace("`", "")
+                .replace("⚠️", "[Alerta]")
+                .replace("⚠", "[Alerta]")
+                .replace("❌", "[Erro]")
+                .replace("✅", "-")
+                .replace("✔", "-")
+                .replaceAll("[\\x{1F300}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\uFE0F]", "");
 
-        // Remove quebras artificiais no meio de frases (mantendo paragrafos e listas com marcadores)
+        // Separa itens inline (#ID - ..., • ...) e titulos (Texto:) em linhas proprias para nao poluir
+        limpo = limpo.replaceAll(":\\s+(?=#\\d+\\b|\\d+[.)]\\s+|•\\s+|-\\s+)", ":\n")
+                .replaceAll("\\s+(?=#\\d+\\s*-\\s+)", "\n")
+                .replaceAll("\\s+(?=(?:Nota|Lote|Produto|Cliente|Fornecedor|Pessoa|Item)\\s+#\\d+\\b)", "\n")
+                .replaceAll("\\s+•\\s+", "\n• ");
+
+        // Remove quebras artificiais no meio de frases, preservando paragrafos, listas e itens (#id, rotulos)
         String[] paragrafos = limpo.replace("\r\n", "\n").split("\n\n+");
         StringBuilder sb = new StringBuilder();
         for (String p : paragrafos) {
@@ -259,15 +276,20 @@ public final class FormatadorSaidaIA {
             for (int i = 0; i < linhas.length; i++) {
                 String l = linhas[i].trim();
                 if (l.isEmpty()) continue;
-                boolean ehLista = l.startsWith("•") || l.startsWith("-") || l.startsWith("*")
-                        || l.matches("^\\d+[.)]\\s+.*") || l.startsWith("⚠️") || l.startsWith("✔");
+                boolean ehItemEstruturado = l.startsWith("•") || l.startsWith("-") || l.startsWith("*")
+                        || l.matches("^\\d+[.)]\\s+.*")
+                        || l.matches("^#\\d+\\b.*")
+                        || l.matches("^(?:Nota|Lote|Produto|Cliente|Fornecedor|Pessoa|Item)\\s+#\\d+\\b.*")
+                        || l.matches("^\\[(?:Alerta|Erro)\\].*")
+                        || l.matches("^[A-Za-zÀ-ÿ0-9 _/()]{2,35}:(?:\\s+.*|$)");
+                boolean anteriorTerminouBloco = i > 0 && linhas[i - 1].trim().endsWith(":");
                 if (i > 0) {
-                    sb.append(ehLista ? "\n" : " ");
+                    sb.append((ehItemEstruturado || anteriorTerminouBloco) ? "\n" : " ");
                 }
                 sb.append(l);
             }
         }
-        return sb.toString().replaceAll("[ \\t]{2,}", " ").trim();
+        return sb.toString().replaceAll("[ \\t]{2,}", " ").replaceAll("\\n{3,}", "\n\n").trim();
     }
 
     // ==================== CONTADOR DE PALAVRAS E QUEBRA DE LINHA ====================

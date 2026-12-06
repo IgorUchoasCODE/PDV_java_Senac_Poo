@@ -268,6 +268,11 @@
                 <button class="pill active" data-ini-periodo="30d" type="button">30d</button>
                 <button class="pill" data-ini-periodo="90d" type="button">90d</button>
                 <button class="pill" data-ini-periodo="tudo" type="button">Tudo</button>
+                <span class="status-text" style="margin-left:6px;">|</span>
+                <button class="pill" data-ini-foco="QUENTE" type="button">Dias Quentes</button>
+                <button class="pill" data-ini-foco="CHUVOSO" type="button">Chuva</button>
+                <button class="pill" data-ini-foco="SECA" type="button">Seca</button>
+                <button class="pill" data-ini-foco="BOM" type="button">Melhores Dias</button>
               </div>
               <div class="filter-group">
                 <label class="status-text" for="iniDataIni">De</label>
@@ -289,8 +294,13 @@
                 <button id="btnAplicarFiltrosInicio" class="btn-primary btn-sm" type="button">Aplicar</button>
               </div>
             </div>
+            <div id="atalhosSazonaisWrap" class="seasonal-shortcuts-wrap hidden">
+              <span class="seasonal-shortcuts-title">ATALHOS SAZONAIS:</span>
+              <div id="atalhosSazonaisBar" class="seasonal-shortcuts-bar"></div>
+            </div>
             <div class="chart-box">
               <canvas id="graficoMovimento"></canvas>
+              <div id="inicioChartHoverCard" class="chart-hover-card hidden"></div>
             </div>
           </div>
         </section>
@@ -370,16 +380,36 @@
                 <div id="listaPagamentosParciais" class="cards-list"></div>
               </details>
 
+              <div class="pdv-copilot-box" id="pdvCopilotBox">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <strong style="font-size:0.86rem;">Copiloto IA do Carrinho <kbd class="kbd-hint">F10</kbd></strong>
+                  <small class="status-text">Somente itens, cliente e pagamento</small>
+                </div>
+                <div class="pdv-copilot-row">
+                  <input id="inputPdvCopilot" class="input-md" type="text" placeholder="Ex.: bota 2 caixas de ovo branco no pix..." />
+                  <button id="btnEnviarPdvCopilot" class="btn-primary btn-sm" type="button">Adicionar</button>
+                </div>
+                <small id="pdvCopilotStatus" class="status-text"></small>
+              </div>
+
               <div class="cart-actions">
                 <button id="btnFinalizarVenda" class="btn-success btn-xl full-width" type="button">Finalizar Venda (F2)</button>
                 <button id="btnLimparCarrinho" class="btn-soft full-width" type="button">Limpar cupom (Esc)</button>
               </div>
 
               <div class="pdv-shortcut-bar">
+                <span><kbd>F1</kbd> / <kbd>/</kbd> Buscar</span>
+                <span><kbd>Setas</kbd> Navegar</span>
                 <span><kbd>Enter</kbd> Adicionar</span>
-                <span><kbd>F2</kbd> Finalizar</span>
+                <span><kbd>F3</kbd> Cupom (<kbd>+</kbd>/<kbd>-</kbd>/<kbd>Del</kbd>)</span>
                 <span><kbd>F4</kbd> Cliente</span>
-                <span><kbd>Esc</kbd> Limpar busca</span>
+                <span><kbd>F6</kbd> Pix</span>
+                <span><kbd>F7</kbd> Dinheiro</span>
+                <span><kbd>F8</kbd> Cartão</span>
+                <span><kbd>F9</kbd> Fiado</span>
+                <span><kbd>F10</kbd> Copiloto IA</span>
+                <span><kbd>F2</kbd> Finalizar</span>
+                <span><kbd>Esc</kbd> Limpar</span>
               </div>
             </aside>
           </div>
@@ -452,7 +482,7 @@
 
           <div id="subest-unidades" class="hidden">
             <div class="section-card">
-              <h2>Cadastrar Unidade de Medida</h2>
+              <h2 id="tituloFormUnidade">Cadastrar Unidade de Medida</h2>
               <div class="two-col">
                 <div>
                   <label class="field-label" for="umSigla">Sigla (ex.: UN, KG, CX, FD)</label>
@@ -463,10 +493,25 @@
                   <input id="umNome" class="input-md" placeholder="Fardo" />
                 </div>
               </div>
-              <label class="field-label" for="umDesc">Descrição (opcional)</label>
-              <input id="umDesc" class="input-md" placeholder="Fardo fechado com 12 unidades" />
+              <div class="two-col" style="margin-top:8px;">
+                <div>
+                  <label class="field-label" for="umBase">Base de Cálculo Proporcional (ex.: 1 = 1 unidade/kg do preço; 12 = dúzia)</label>
+                  <input id="umBase" class="input-md" type="number" step="0.0001" min="0.0001" value="1" placeholder="1" />
+                  <div class="filter-pills" style="margin-top:6px;">
+                    <button class="pill" data-um-preset="1" type="button">UN / KG = 1</button>
+                    <button class="pill" data-um-preset="12" type="button">DZ = 12</button>
+                    <button class="pill" data-um-preset="1000" type="button">1000g = 1000</button>
+                    <button class="pill" data-um-preset="0.5" type="button">Meia = 0,5</button>
+                  </div>
+                </div>
+                <div>
+                  <label class="field-label" for="umDesc">Descrição (opcional)</label>
+                  <input id="umDesc" class="input-md" placeholder="Ex.: Preço cadastrado por 1 KG permite vender 0,5 KG pela metade do valor" />
+                </div>
+              </div>
               <div class="inline-actions save-bar">
                 <button id="btnSalvarUnidade" class="btn-success btn-sm" type="button">Salvar Unidade</button>
+                <button id="btnCancelarEdicaoUnidade" class="btn-soft btn-sm hidden" type="button">Cancelar Edição</button>
               </div>
             </div>
             <div class="section-card">
@@ -717,13 +762,17 @@
 
             <div class="charts-two-col">
               <div class="section-card">
-                <h2>Evolução Diária no Período (até último registro)</h2>
+                <div class="section-title-row">
+                  <h2 id="tituloEvolucaoConsumo">Evolução no Período</h2>
+                  <button id="btnComoCalculamosConsumo" class="btn-soft btn-sm" type="button">Como calculamos?</button>
+                </div>
+                <div id="anaConsProvaBox" class="evidence-box hidden"></div>
                 <div class="chart-box-sm">
                   <canvas id="graficoConsumoDiario"></canvas>
                 </div>
               </div>
               <div class="section-card">
-                <h2>Composição de Clientes (Alta / Média / Baixa)</h2>
+                <h2>Composição de Clientes (Fiéis / Regulares / Ocasionais)</h2>
                 <div class="chart-box-sm">
                   <canvas id="graficoConsumoFaixas"></canvas>
                 </div>
@@ -737,7 +786,16 @@
               </div>
 
               <div class="section-card">
-                <h2>Perfil Isolado &amp; Mapeamento do Cliente</h2>
+                <div class="section-title-row">
+                  <h2>Perfil Isolado &amp; Mapeamento do Cliente</h2>
+                  <select id="selEscalaCliente" class="input-md" style="width:auto;" aria-label="Escala temporal do cliente">
+                    <option value="AUTO">Escala: Automática</option>
+                    <option value="MENSAL">Mensal</option>
+                    <option value="BIMESTRAL">Bimestral</option>
+                    <option value="TRIMESTRAL">Trimestral</option>
+                    <option value="SEMESTRAL">Semestral</option>
+                  </select>
+                </div>
                 <div id="anaClienteIsoladoBox">
                   <p class="subtitle">Selecione um cliente ao lado para analisar o consumo isolado e personalizar o mapeamento.</p>
                 </div>
@@ -864,7 +922,12 @@
             </div>
 
             <div class="section-card">
-              <h2>Flutuação de Preços de Compra por Fornecedor</h2>
+              <div class="section-title-row">
+                <h2>Flutuação de Preços de Compra por Produto</h2>
+                <select id="selProdFlutuacao" class="input-md" style="width:auto;" aria-label="Produto para flutuação de preços">
+                  <option value="">Produto principal</option>
+                </select>
+              </div>
               <div class="chart-box">
                 <canvas id="graficoFlutuacaoPrecos"></canvas>
               </div>
@@ -1082,6 +1145,7 @@
               <select id="cfgProvedor" class="input-md">
                 <option value="gemini">Google Gemini (Texto, Voz e Foto)</option>
                 <option value="japiim">Japiim Bemol / Open WebUI (Texto, Voz e Foto)</option>
+                <option value="antigravity">Antigravity CLI (Provisório / Apresentação)</option>
               </select>
               <label class="field-label" for="cfgFailover">Reserva automática (Failover)</label>
               <input id="cfgFailover" class="input-md" type="text" value="gemini,japiim" />
@@ -1174,6 +1238,47 @@
   </div>
 
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <!-- BALAO FLUTUANTE GLOBAL DE CONSULTA (SOMENTE LEITURA + ROSTO CLIMATICO) -->
+  <button id="btnFloatChatFab" class="float-chat-fab" type="button" title="Consulta rápida (somente leitura)">
+    <span id="floatAvatarWrap" class="float-avatar-wrap">
+      <svg id="floatAvatarSvg" viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+        <circle cx="32" cy="32" r="26" fill="#f7d7b5" stroke="#1f6f54" stroke-width="2.4" class="float-face-skin"/>
+        <circle cx="21" cy="36" r="4" fill="#e58c73" opacity="0.35" class="float-face-blush"/>
+        <circle cx="43" cy="36" r="4" fill="#e58c73" opacity="0.35" class="float-face-blush"/>
+        <path d="M19 23 Q23 20 27 23" fill="none" stroke="#1c1917" stroke-width="2.2" stroke-linecap="round" class="float-brow-l"/>
+        <path d="M37 23 Q41 20 45 23" fill="none" stroke="#1c1917" stroke-width="2.2" stroke-linecap="round" class="float-brow-r"/>
+        <circle cx="23" cy="29" r="2.6" fill="#1c1917"/>
+        <circle cx="41" cy="29" r="2.6" fill="#1c1917"/>
+        <path d="M24 41 Q32 47 40 41" fill="none" stroke="#1c1917" stroke-width="2.4" stroke-linecap="round" class="float-mouth"/>
+        <path d="M48 16 C51 21 51 25 48 25 C45 25 45 21 48 16 Z" fill="#4aa3df" class="suor-gota hidden"/>
+        <path d="M16 18 C18 22 18 25 16 25 C14 25 14 22 16 18 Z" fill="#4aa3df" class="suor-gota hidden"/>
+      </svg>
+    </span>
+    <span class="float-chat-fab-label">
+      <strong>Consulta Rápida</strong>
+      <small id="floatClimaLabel">Clima ameno</small>
+    </span>
+  </button>
+
+  <section id="floatChatPanel" class="float-chat-panel hidden" aria-label="Consulta Rápida IA">
+    <header class="float-chat-header">
+      <div class="float-chat-header-info">
+        <div>
+          <strong style="display:block;font-size:0.95rem;">Consulta Rápida IA</strong>
+          <span class="float-chat-badge-ro">Somente Pesquisa (Não altera dados)</span>
+        </div>
+      </div>
+      <button id="btnFecharFloatChat" class="btn-soft btn-sm" type="button" aria-label="Fechar consulta">✕</button>
+    </header>
+    <div id="floatChatMsgs" class="float-chat-msgs">
+      <div class="float-msg float-msg-ai">Pergunte sobre saldos devedores, estoque, preços, clientes, clima ou explicação de gráficos. Aqui nada é cadastrado ou alterado.</div>
+    </div>
+    <form id="floatChatForm" class="float-chat-form">
+      <input id="floatChatInput" class="input-md" type="text" placeholder="Ex.: quanto os clientes devem hoje?" autocomplete="off" />
+      <button class="btn-primary btn-sm" type="submit">Enviar</button>
+    </form>
+  </section>
 
   <script src="/icons.js"></script>
   <script src="/charts.js"></script>

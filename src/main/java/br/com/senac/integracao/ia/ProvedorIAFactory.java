@@ -68,6 +68,7 @@ public final class ProvedorIAFactory {
         return switch (id) {
             case "gemini" -> new GeminiApiProvedor(geminiClient);
             case "japiim", "bemol", "openwebui" -> new JapiimOpenWebUiProvedor(cfg);
+            case "antigravity", "agy" -> new AntigravityCliProvedor();
             case "groq" -> new OpenAiCompativelProvedor(
                     "groq",
                     "https://api.groq.com/openai/v1",

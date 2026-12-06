@@ -871,10 +871,11 @@ public class GeminiAgenteOperacional {
             }
         }
 
-        // Se a IA chamou apenas ferramentas de leitura, decide se precisa de follow-up (bandeja ativa, simulação, escrita pendente ou análise multi-rota)
+        // Se a IA chamou apenas ferramentas de leitura, decide se precisa de follow-up (bandeja ativa, simulação, escrita pendente, resultado vazio ou análise multi-rota)
         BandejaOperacoesContexto bandejaAntesEscrita = bandejasPorSessao.get(idSessao);
+        boolean leituraVazia = resultadosLeitura.toString().contains("Nenhum registro encontrado");
         if (chamadasEscrita.isEmpty() && !chamadasLeitura.isEmpty() && nivelLoop < 3 && provedor != null
-                && precisaFollowUpLeitura(idSessao, chamadasLeitura)) {
+                && (leituraVazia || precisaFollowUpLeitura(idSessao, chamadasLeitura))) {
             try {
                 if (Thread.currentThread().isInterrupted()) {
                     return "Operação cancelada pelo usuário.";
@@ -1358,7 +1359,7 @@ public class GeminiAgenteOperacional {
         if (lower.endsWith("?") || lower.matches("(?s)^(?:n[aã]o\\s+(?:entendi|sei|compreendi))\\b.*")) {
             return false;
         }
-        return lower.matches("(?s)^(?:(?:pode\\s+)?(?:corrig\\w*|ajust\\w*|arrum\\w*|consert\\w*|modifi\\w*|alter\\w*|troc\\w*|substitu\\w*|refa[cz]\\w*)|n[aã]o|na\\s+verdade|em\\s+vez|ao\\s+inv[eé]s|quero\\s+que\\s+(?:modifi|alter|troc|corrij|mud)).*");
+        return lower.matches("(?s)^(?:(?:pode\\s+|por\\s+favor\\s+)?(?:fa[çcz]a\\s+(?:a|as)\\s+corre[çc][aãõo]e?s?|corrig\\w*|ajust\\w*|arrum\\w*|consert\\w*|modifi\\w*|alter\\w*|troc\\w*|substitu\\w*|refa[cz]\\w*)|n[aã]o|na\\s+verdade|em\\s+vez|ao\\s+inv[eé]s|quero\\s+que\\s+(?:modifi|alter|troc|corrij|mud)).*");
     }
 
     private String extrairBlocoDsl(String texto) {

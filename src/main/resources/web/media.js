@@ -141,7 +141,10 @@
 
     // Fallback via MediaRecorder -> /api/chat/audio
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      aoEstado(false, "Microfone não suportado neste navegador.");
+      const inseguro = location.protocol === "http:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1";
+      aoEstado(false, inseguro
+        ? "No celular, o navegador bloqueia o microfone em HTTP (" + location.host + "). Use HTTPS ou acesse via localhost no PC."
+        : "Microfone não suportado neste navegador.");
       return;
     }
 

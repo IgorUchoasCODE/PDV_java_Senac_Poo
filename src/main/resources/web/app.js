@@ -194,6 +194,40 @@
   }
 
   // ==================== 1. INICIO ====================
+  function renderizarAtalhosSazonais(atalhos, ativoId) {
+    const wrap = document.getElementById("atalhosSazonaisWrap");
+    const bar = document.getElementById("atalhosSazonaisBar");
+    if (!wrap || !bar) return;
+    if (!Array.isArray(atalhos) || atalhos.length === 0) {
+      wrap.classList.add("hidden");
+      bar.innerHTML = "";
+      return;
+    }
+    wrap.classList.remove("hidden");
+    bar.innerHTML = "";
+    atalhos.forEach((a) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `seasonal-chip tom-${escapeHtml(a.tom || "pico")}${ativoId === a.id ? " active" : ""}`;
+      btn.innerHTML = `${icon(a.icone || "chart", 14)}<span>${escapeHtml(a.label)} (${escapeHtml(a.periodoTexto)})</span>`;
+      btn.onclick = () => {
+        const iniEl = document.getElementById("iniDataIni");
+        const fimEl = document.getElementById("iniDataFim");
+        const clEl = document.getElementById("iniFiltroClima");
+        const rioEl = document.getElementById("iniFiltroRio");
+        if (iniEl) iniEl.value = a.inicio || "";
+        if (fimEl) fimEl.value = a.fim || "";
+        if (clEl) clEl.value = "TODOS";
+        if (rioEl) rioEl.value = "TODOS";
+        state.iniFoco = "";
+        state.iniAtalhoAtivo = a.id || "";
+        document.querySelectorAll("[data-ini-foco]").forEach((x) => x.classList.toggle("active", !!a.foco && x.dataset.iniFoco === a.foco));
+        carregarInicio();
+      };
+      bar.appendChild(btn);
+    });
+  }
+
   async function carregarInicio() {
     const params = new URLSearchParams();
     params.set("periodo", state.iniPeriodo || "30d");
@@ -205,14 +239,16 @@
     if (fimEl && fimEl.value) params.set("fim", fimEl.value);
     if (climaEl && climaEl.value) params.set("clima", climaEl.value);
     if (rioEl && rioEl.value) params.set("rio", rioEl.value);
+    if (state.iniFoco) params.set("foco", state.iniFoco);
 
     const d = await api("/api/dashboard?" + params.toString());
     state.climaAtual = d.climaRio;
     aplicarTemaEfetivo();
 
     const meta = d.metaPeriodo || {};
-    if (iniEl && !iniEl.value && meta.inicioAplicado) iniEl.value = meta.inicioAplicado;
-    if (fimEl && !fimEl.value && meta.fimAplicado) fimEl.value = meta.fimAplicado;
+    if (iniEl && (!iniEl.value || meta.pulouParaAtalho) && meta.inicioAplicado) iniEl.value = meta.inicioAplicado;
+    if (fimEl && (!fimEl.value || meta.pulouParaAtalho) && meta.fimAplicado) fimEl.value = meta.fimAplicado;
+    renderizarAtalhosSazonais(d.atalhosSazonais || [], meta.atalhoAtivo || state.iniAtalhoAtivo || "");
     const badgeMeta = document.getElementById("iniMetaPeriodoBadge");
     if (badgeMeta) {
       badgeMeta.textContent = meta.ultimaDataBr && meta.ultimaDataBr !== "-"
@@ -268,7 +304,24 @@
       gridAlertas.appendChild(card);
     });
 
-    window.SazonaliseiCharts.desenharGraficoMovimento("graficoMovimento", d.serieDiaria, c);
+    window.SazonaliseiCharts.desenharGraficoMovimento("graficoMovimento", d.serieDiaria, c, {
+      hoverCardId: "inicioChartHoverCard",
+      onExplicarDia: async (pt, respEl) => {
+        if (!respEl) return;
+        respEl.classList.remove("hidden");
+        respEl.textContent = "Analisando o dia com IA...";
+        try {
+          const r = await api("/api/dashboard/explicar-dia", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(pt)
+          });
+          respEl.textContent = r.explicacao || r.resumoBase || "Sem explicação disponível.";
+        } catch (e) {
+          respEl.textContent = "Não foi possível gerar explicação agora.";
+        }
+      }
+    });
     if (window.SazonaliseiCharts.redesenharVisiveis) {
       setTimeout(() => window.SazonaliseiCharts.redesenharVisiveis(), 30);
     }
@@ -276,9 +329,14 @@
 
   // ==================== 2. VENDER (PDV LIMPO COM SIGLA & ATALHOS) ====================
   async function carregarVender() {
-    const [resProd, resPes] = await Promise.all([api("/api/produtos"), api("/api/pessoas")]);
+    const [resProd, resPes, resEst] = await Promise.all([
+      api("/api/produtos"),
+      api("/api/pessoas"),
+      api("/api/estoque").catch(() => ({ lotes: [] }))
+    ]);
     state.produtos = resProd.produtos || [];
     state.pessoas = resPes.pessoas || [];
+    state.lotesPdv = resEst.lotes || [];
 
     const sel = document.getElementById("selectClientePdv");
     const valorAtual = sel.value;
@@ -308,10 +366,15 @@
       return;
     }
 
-    filtrados.forEach((p) => {
+    filtrados.forEach((p, idx) => {
       const tile = document.createElement("button");
       tile.type = "button";
-      tile.className = "prod-tile";
+      tile.className = "prod-tile prod-card" + (state.pdvGridIndex === idx ? " kbd-focus" : "");
+      tile.dataset.prodIdx = String(idx);
+      const saldoTot = Number(p.saldoTotal !== undefined ? p.saldoTotal : p.saldo || 0);
+      const saldoVenc = Number(p.saldoVencido || 0);
+      const saldoDisplay = p.conjunto && Number(p.saldoMontavelKit || 0) > 0 ? p.saldoMontavelKit : saldoTot;
+      const vencHtml = saldoVenc > 0 ? ` <span class="status-pill status-atencao" style="font-size:0.72rem;padding:1px 6px;">${saldoVenc} venc.</span>` : "";
       const thumbHtml = p.imagemPrincipalUrl
         ? `<img class="prod-thumb" src="${escapeHtml(p.imagemPrincipalUrl)}" alt="${escapeHtml(p.nome)}" />`
         : `<div class="prod-thumb-placeholder">${icon("box", 20)}</div>`;
@@ -320,21 +383,24 @@
           ${thumbHtml}
           <div style="min-width:0;flex:1;">
             <strong>${escapeHtml(p.nome)}</strong>
-            <div><small>${p.conjunto ? "Kit" : (p.digital ? "Digital" : "Físico")} • Saldo: ${p.saldo} ${escapeHtml(p.unidade)}</small></div>
+            <div><small>${p.conjunto ? "Kit" : (p.digital ? "Digital" : "Físico")} • Estoque: ${saldoDisplay} ${escapeHtml(p.unidade)}${vencHtml}</small></div>
           </div>
         </div>
         <span class="prod-price">${moeda(p.precoVenda)}</span>
       `;
-      tile.addEventListener("click", () => adicionarAoCarrinho(p, parsed.qtd));
+      tile.addEventListener("click", () => {
+        state.pdvGridIndex = idx;
+        adicionarAoCarrinho(p, parsed.qtd);
+      });
       grade.appendChild(tile);
     });
   }
 
   function adicionarAoCarrinho(p, qtdAdicional) {
     const qtd = Number(qtdAdicional || 1);
-    const existente = state.carrinho.find((i) => i.idProduto === p.id);
+    const existente = state.carrinho.find((i) => i.idProduto === p.id && !i.loteId);
     if (existente) existente.quantidade += qtd;
-    else state.carrinho.push({ idProduto: p.id, nome: p.nome, preco: p.precoVenda, quantidade: qtd });
+    else state.carrinho.push({ idProduto: p.id, nome: p.nome, preco: p.precoVenda, quantidade: qtd, loteId: "" });
     renderizarCarrinho();
   }
 
@@ -352,13 +418,24 @@
         total += sub;
         qtdTotal += item.quantidade;
         const row = document.createElement("div");
-        row.className = "cart-item";
-        row.innerHTML = `
-          <div>
-            <strong>${escapeHtml(item.nome)}</strong>
-            <div><small>${item.quantidade} × ${moeda(item.preco)} = ${moeda(sub)}</small></div>
-          </div>
+        row.className = "cart-item" + (state.pdvCupomFocado && state.pdvCupomIndex === idx ? " kbd-focus" : "");
+        const lotesProd = (state.lotesPdv || []).filter((l) => Number(l.idProduto) === Number(item.idProduto) && Number(l.saldo || 0) > 0);
+        const infoBox = document.createElement("div");
+        infoBox.style.flex = "1";
+        infoBox.innerHTML = `
+          <strong>${escapeHtml(item.nome)}</strong>
+          <div><small>${item.quantidade} × ${moeda(item.preco)} = ${moeda(sub)}</small></div>
         `;
+        if (lotesProd.length > 0) {
+          const selLote = document.createElement("select");
+          selLote.className = "lote-select-inline";
+          selLote.innerHTML = `<option value="">Lote: Automático (FIFO)</option>` + lotesProd.map((l) =>
+            `<option value="${l.id}"${String(item.loteId || "") === String(l.id) ? " selected" : ""}>Lote #${l.id} (${l.saldo} un • Val: ${escapeHtml(l.validade || "-")}${l.vencido ? " [VENCIDO]" : ""})</option>`
+          ).join("");
+          selLote.onchange = (ev) => { item.loteId = ev.target.value; };
+          infoBox.appendChild(selLote);
+        }
+        row.appendChild(infoBox);
         const ctrls = document.createElement("div");
         ctrls.className = "inline-actions";
         const btnMenos = document.createElement("button");
@@ -451,7 +528,11 @@
 
     try {
       const payload = {
-        itens: state.carrinho.map((i) => ({ idProduto: i.idProduto, quantidade: i.quantidade })),
+        itens: state.carrinho.map((i) => {
+          const it = { idProduto: i.idProduto, quantidade: i.quantidade };
+          if (i.loteId) it.loteId = Number(i.loteId);
+          return it;
+        }),
         pagamentos: pags,
         descricao: "Venda Balcão Web"
       };
@@ -907,15 +988,32 @@
       card.innerHTML = `
         <div class="row-card-info">
           <strong>${escapeHtml(k.nome)} — ${moeda(k.precoVenda)}</strong>
-          <div><small>Componentes: ${comps || "Sem componentes"}</small></div>
+          <div><small>Componentes: ${comps || "Sem componentes"} • Montáveis: ${k.saldoMontavelKit || 0} ${escapeHtml(k.unidade || "UN")}</small></div>
         </div>
       `;
+      const acoes = document.createElement("div");
+      acoes.className = "inline-actions";
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "btn-soft btn-sm";
       btn.textContent = "Editar Kit";
       btn.onclick = () => abrirModalProdutoCompleto(k, "KIT");
-      card.appendChild(btn);
+      const btnDel = document.createElement("button");
+      btnDel.type = "button";
+      btnDel.className = "btn-soft btn-sm";
+      btnDel.style.color = "var(--danger)";
+      btnDel.textContent = "Excluir";
+      btnDel.onclick = async () => {
+        if (!confirm(`Excluir o kit '${k.nome}'?`)) return;
+        try {
+          await api(`/api/produtos/${k.id}`, { method: "DELETE" });
+          toast("Kit excluído!");
+          await carregarEstoque();
+        } catch (e) { toast(e.message); }
+      };
+      acoes.appendChild(btn);
+      acoes.appendChild(btnDel);
+      card.appendChild(acoes);
       box.appendChild(card);
     });
   }
@@ -935,14 +1033,49 @@
       return;
     }
     state.unidades.forEach((u) => {
+      const baseVal = u.base !== undefined && u.base !== null ? u.base : 1;
       const row = document.createElement("div");
       row.className = "row-card";
       row.innerHTML = `
         <div class="row-card-info">
-          <strong>${escapeHtml(u.sigla)} — ${escapeHtml(u.nome)}</strong>
-          <small>${escapeHtml(u.descricao || "")}</small>
+          <strong>${escapeHtml(u.sigla)} — ${escapeHtml(u.nome)} <span class="status-pill status-ok" style="font-size:0.75rem;">Base: ${baseVal}</span></strong>
+          <small>${escapeHtml(u.descricao || "Proporção: 1 " + u.sigla + " = base " + baseVal + " do preço cadastrado")}</small>
         </div>
       `;
+      const acoes = document.createElement("div");
+      acoes.className = "inline-actions";
+      const btnEd = document.createElement("button");
+      btnEd.type = "button";
+      btnEd.className = "btn-soft btn-sm";
+      btnEd.textContent = "Editar";
+      btnEd.onclick = () => {
+        state.unidadeEditando = u.sigla;
+        document.getElementById("umSigla").value = u.sigla;
+        document.getElementById("umSigla").disabled = true;
+        document.getElementById("umNome").value = u.nome || "";
+        document.getElementById("umBase").value = String(baseVal);
+        document.getElementById("umDesc").value = u.descricao || "";
+        const tit = document.getElementById("tituloFormUnidade");
+        if (tit) tit.textContent = `Editar Unidade (${u.sigla})`;
+        const btnCanc = document.getElementById("btnCancelarEdicaoUnidade");
+        if (btnCanc) btnCanc.classList.remove("hidden");
+      };
+      const btnDel = document.createElement("button");
+      btnDel.type = "button";
+      btnDel.className = "btn-soft btn-sm";
+      btnDel.style.color = "var(--danger)";
+      btnDel.textContent = "Excluir";
+      btnDel.onclick = async () => {
+        if (!confirm(`Excluir unidade '${u.sigla}'?`)) return;
+        try {
+          await api(`/api/unidades/${encodeURIComponent(u.sigla)}`, { method: "DELETE" });
+          toast("Unidade excluída!");
+          await carregarUnidadesEstoque();
+        } catch (e) { toast(e.message); }
+      };
+      acoes.appendChild(btnEd);
+      acoes.appendChild(btnDel);
+      row.appendChild(acoes);
       box.appendChild(row);
     });
   }
@@ -1024,7 +1157,36 @@
     const fotosPendentes = [];
     let abaAtiva = abaInicial || "GERAL";
 
-    abrirModal(editando ? `Configurar Produto — ${p.nome}` : "Novo Produto Completo", `
+    abrirModal(editando ? `Configurar Produto — ${p.nome}` : (abaAtiva === "KIT" ? "Novo Kit / Conjunto" : "Novo Produto Completo"), `
+      <div class="modal-shared-header">
+        <div class="two-col">
+          <div>
+            <label class="field-label" for="mpNome">Nome do produto / kit</label>
+            <input id="mpNome" class="input-md" value="${escapeHtml(p.nome)}" placeholder="Ex: Caixa Ovo Branco C / Cartela" />
+          </div>
+          <div>
+            <label class="field-label" for="mpPreco">Preço de venda (R$)</label>
+            <input id="mpPreco" class="input-md" type="number" step="0.01" value="${p.precoVenda || ""}" placeholder="18.00" />
+          </div>
+        </div>
+        <div class="two-col" style="margin-top:8px;">
+          <div>
+            <label class="field-label" for="mpUm">Unidade de Medida</label>
+            <select id="mpUm" class="input-md">${optsUm}</select>
+          </div>
+          <div style="display:flex;align-items:flex-end;">
+            <button id="btnQuickUm" class="btn-soft btn-sm" type="button">+ Criar Nova Unidade</button>
+          </div>
+        </div>
+        <div id="quickUmBox" class="hidden" style="margin-top:8px;padding:10px;border:1px solid var(--border);border-radius:10px;">
+          <div class="two-col">
+            <input id="qUmSigla" class="input-md" placeholder="Sigla (ex.: FD)" maxlength="10" />
+            <input id="qUmNome" class="input-md" placeholder="Nome (ex.: Fardo)" />
+          </div>
+          <button id="btnConfirmQuickUm" class="btn-primary btn-sm" type="button" style="margin-top:8px;">Adicionar Unidade</button>
+        </div>
+      </div>
+
       <div class="modal-tabs" id="modalProdTabs">
         <button type="button" class="modal-tab-btn" data-ptab="GERAL">Geral</button>
         <button type="button" class="modal-tab-btn" data-ptab="FISICO">Físico / Cubagem</button>
@@ -1034,33 +1196,11 @@
       </div>
 
       <div id="pane-GERAL" class="modal-tab-pane">
-        <label class="field-label" for="mpNome">Nome do produto</label>
-        <input id="mpNome" class="input-md" value="${escapeHtml(p.nome)}" placeholder="Ex: Cartela de Ovos Brancos" />
-        <div class="two-col">
-          <div>
-            <label class="field-label" for="mpPreco">Preço de venda (R$)</label>
-            <input id="mpPreco" class="input-md" type="number" step="0.01" value="${p.precoVenda || ""}" placeholder="18.00" />
-          </div>
-          <div>
-            <label class="field-label" for="mpTipo">Natureza</label>
-            <select id="mpTipo" class="input-md"${editando ? " disabled" : ""}>
-              <option value="FISICO"${!p.digital ? " selected" : ""}>Produto Físico (com dimensões/estoque)</option>
-              <option value="DIGITAL"${p.digital ? " selected" : ""}>Produto Digital (com links)</option>
-            </select>
-          </div>
-        </div>
-        <label class="field-label" for="mpUm">Unidade de Medida</label>
-        <div class="two-col">
-          <select id="mpUm" class="input-md"${editando ? " disabled" : ""}>${optsUm}</select>
-          <button id="btnQuickUm" class="btn-soft btn-sm" type="button"${editando ? " disabled" : ""}>+ Criar Nova Unidade</button>
-        </div>
-        <div id="quickUmBox" class="hidden" style="margin-top:8px;padding:10px;border:1px solid var(--border);border-radius:10px;">
-          <div class="two-col">
-            <input id="qUmSigla" class="input-md" placeholder="Sigla (ex.: FD)" maxlength="10" />
-            <input id="qUmNome" class="input-md" placeholder="Nome (ex.: Fardo)" />
-          </div>
-          <button id="btnConfirmQuickUm" class="btn-primary btn-sm" type="button" style="margin-top:8px;">Adicionar Unidade</button>
-        </div>
+        <label class="field-label" for="mpTipo">Natureza</label>
+        <select id="mpTipo" class="input-md"${editando ? " disabled" : ""}>
+          <option value="FISICO"${!p.digital ? " selected" : ""}>Produto Físico (com dimensões/estoque)</option>
+          <option value="DIGITAL"${p.digital ? " selected" : ""}>Produto Digital (com links)</option>
+        </select>
         <label class="field-label" for="mpDesc">Descrição / Observações</label>
         <input id="mpDesc" class="input-md" value="${escapeHtml(p.descricao || "")}" placeholder="Detalhes úteis para busca e equipe" />
         <div class="two-col">
@@ -1485,47 +1625,142 @@
     }
     const optsForn = fornecedores.map((f) => `<option value="${f.id}">${escapeHtml(f.nome)}</option>`).join("");
     const optsProd = produtos.map((p) => `<option value="${p.id}">${escapeHtml(p.nome)} (${escapeHtml(p.unidade)})</option>`).join("");
+    const itensCompra = [];
 
     abrirModal("Entrada de Mercadoria (Compra)", `
-      <label class="field-label">Fornecedor</label>
+      <label class="field-label" for="ncForn">Fornecedor</label>
       <select id="ncForn" class="input-md">${optsForn}</select>
-      <label class="field-label">Produto</label>
-      <select id="ncProd" class="input-md">${optsProd}</select>
-      <div class="two-col">
-        <div>
-          <label class="field-label">Quantidade</label>
-          <input id="ncQtd" class="input-md" type="number" step="0.01" value="10" />
+
+      <div style="margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-alt);">
+        <label class="field-label" for="ncProd">Produto</label>
+        <select id="ncProd" class="input-md">${optsProd}</select>
+        <div class="two-col">
+          <div>
+            <label class="field-label" for="ncQtd">Quantidade</label>
+            <input id="ncQtd" class="input-md" type="number" step="0.01" min="0.01" value="10" />
+          </div>
+          <div>
+            <label class="field-label" for="ncCusto">Custo unitário (R$)</label>
+            <input id="ncCusto" class="input-md" type="number" step="0.01" min="0" value="10.00" />
+          </div>
         </div>
-        <div>
-          <label class="field-label">Custo unitário (R$)</label>
-          <input id="ncCusto" class="input-md" type="number" step="0.01" value="10.00" />
+        <div class="two-col" style="align-items:end;">
+          <div>
+            <label class="field-label" for="ncValidade">Validade (opcional)</label>
+            <input id="ncValidade" class="input-md" type="date" />
+          </div>
+          <div>
+            <button id="btnAddItemNc" class="btn-soft btn-md full-width" type="button">${icon("plus", 14)} Adicionar Produto à Lista</button>
+          </div>
         </div>
       </div>
-      <label class="field-label">Validade (opcional)</label>
-      <input id="ncValidade" class="input-md" type="date" />
+
+      <div id="ncListaItensWrap" style="margin-top:10px;">
+        <div class="section-title-row" style="margin-bottom:6px;">
+          <strong style="font-size:0.88rem;">Itens da Nota de Entrada (<span id="ncQtdItens">0</span>)</strong>
+          <strong style="font-size:0.88rem;" id="ncTotalGeral">Total: R$ 0,00</strong>
+        </div>
+        <div id="ncListaItens" class="cards-list"></div>
+      </div>
+
       <div class="inline-actions save-bar">
         <button id="btnSalvarNc" class="btn-success btn-lg full-width" type="button">Registrar Entrada</button>
       </div>
     `);
+
+    function lerItemAtualFormulario() {
+      const idProd = Number(document.getElementById("ncProd").value);
+      const prodObj = produtos.find((p) => Number(p.id) === idProd);
+      const qtd = Number(String(document.getElementById("ncQtd").value || "0").replace(",", "."));
+      const custo = Number(String(document.getElementById("ncCusto").value || "0").replace(",", "."));
+      const val = document.getElementById("ncValidade").value;
+      if (!idProd || !(qtd > 0) || custo < 0) {
+        return null;
+      }
+      const item = {
+        idProduto: idProd,
+        nomeProduto: prodObj ? prodObj.nome : `Produto #${idProd}`,
+        unidade: prodObj ? prodObj.unidade : "",
+        quantidade: String(qtd),
+        valor: custo.toFixed(2)
+      };
+      if (val) item.dataValidade = val;
+      return item;
+    }
+
+    function renderListaCompra() {
+      const lista = document.getElementById("ncListaItens");
+      const qtdEl = document.getElementById("ncQtdItens");
+      const totEl = document.getElementById("ncTotalGeral");
+      if (!lista) return;
+      lista.innerHTML = "";
+      let total = 0;
+      if (itensCompra.length === 0) {
+        lista.innerHTML = '<div class="empty-msg">Nenhum item adicionado ainda. Clique em "Adicionar Produto à Lista" para incluir vários produtos, ou clique direto em "Registrar Entrada" para lançar o item acima.</div>';
+      } else {
+        itensCompra.forEach((it, idx) => {
+          const sub = Number(it.quantidade) * Number(it.valor);
+          total += sub;
+          const row = document.createElement("div");
+          row.className = "item-card";
+          row.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;";
+          row.innerHTML = `
+            <div>
+              <strong>${escapeHtml(it.nomeProduto)}</strong>
+              <div class="status-text">${escapeHtml(it.quantidade)} ${escapeHtml(it.unidade)} × ${moeda(it.valor)} = <strong>${moeda(sub)}</strong>${it.dataValidade ? ` • Val: ${escapeHtml(it.dataValidade)}` : ""}</div>
+            </div>
+            <button type="button" class="btn-soft btn-sm" data-nc-del="${idx}" aria-label="Remover item">${icon("trash", 14)}</button>
+          `;
+          row.querySelector("[data-nc-del]").onclick = () => {
+            itensCompra.splice(idx, 1);
+            renderListaCompra();
+          };
+          lista.appendChild(row);
+        });
+      }
+      if (qtdEl) qtdEl.textContent = String(itensCompra.length);
+      if (totEl) totEl.textContent = "Total: " + moeda(total);
+    }
+
+    document.getElementById("btnAddItemNc").onclick = () => {
+      const item = lerItemAtualFormulario();
+      if (!item) {
+        toast("Informe um produto, quantidade maior que zero e custo válido.");
+        return;
+      }
+      itensCompra.push(item);
+      document.getElementById("ncValidade").value = "";
+      renderListaCompra();
+    };
+    renderListaCompra();
+
     document.getElementById("btnSalvarNc").onclick = async () => {
       try {
-        const item = {
-          idProduto: Number(document.getElementById("ncProd").value),
-          quantidade: document.getElementById("ncQtd").value,
-          valor: document.getElementById("ncCusto").value
-        };
-        const val = document.getElementById("ncValidade").value;
-        if (val) item.dataValidade = val;
+        let itensEnvio = itensCompra.map((it) => {
+          const obj = { idProduto: it.idProduto, quantidade: it.quantidade, valor: it.valor };
+          if (it.dataValidade) obj.dataValidade = it.dataValidade;
+          return obj;
+        });
+        if (itensEnvio.length === 0) {
+          const unico = lerItemAtualFormulario();
+          if (!unico) {
+            toast("Adicione ao menos um produto válido para registrar a entrada.");
+            return;
+          }
+          const obj = { idProduto: unico.idProduto, quantidade: unico.quantidade, valor: unico.valor };
+          if (unico.dataValidade) obj.dataValidade = unico.dataValidade;
+          itensEnvio = [obj];
+        }
         await api("/api/notas/compra", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             idFornecedor: Number(document.getElementById("ncForn").value),
-            itens: [item]
+            itens: itensEnvio
           })
         });
         fecharModal();
-        toast("Entrada de estoque registrada!");
+        toast(`Entrada de estoque registrada (${itensEnvio.length} ${itensEnvio.length === 1 ? "item" : "itens"})!`);
         await carregarEstoque();
       } catch (e) {
         toast(e.message);
@@ -2384,7 +2619,10 @@
     document.querySelectorAll("[data-ini-periodo]").forEach((b) => {
       b.onclick = () => {
         state.iniPeriodo = b.dataset.iniPeriodo;
+        state.iniFoco = "";
+        state.iniAtalhoAtivo = "";
         document.querySelectorAll("[data-ini-periodo]").forEach((x) => x.classList.toggle("active", x === b));
+        document.querySelectorAll("[data-ini-foco]").forEach((x) => x.classList.remove("active"));
         const iniEl = document.getElementById("iniDataIni");
         const fimEl = document.getElementById("iniDataFim");
         if (iniEl) iniEl.value = "";
@@ -2392,30 +2630,159 @@
         carregarInicio();
       };
     });
-    document.getElementById("btnAplicarFiltrosInicio").onclick = carregarInicio;
-    document.getElementById("iniFiltroClima").onchange = carregarInicio;
-    document.getElementById("iniFiltroRio").onchange = carregarInicio;
+    document.getElementById("btnAplicarFiltrosInicio").onclick = () => {
+      state.iniFoco = "";
+      state.iniAtalhoAtivo = "";
+      document.querySelectorAll("[data-ini-foco]").forEach((x) => x.classList.remove("active"));
+      carregarInicio();
+    };
+    document.getElementById("iniFiltroClima").onchange = () => {
+      const clVal = document.getElementById("iniFiltroClima").value;
+      const iniEl = document.getElementById("iniDataIni");
+      const fimEl = document.getElementById("iniDataFim");
+      if (clVal === "QUENTE" || clVal === "CHUVOSO") {
+        if (iniEl) iniEl.value = "";
+        if (fimEl) fimEl.value = "";
+        state.iniFoco = clVal;
+      } else {
+        state.iniFoco = "";
+      }
+      state.iniAtalhoAtivo = "";
+      carregarInicio();
+    };
+    document.getElementById("iniFiltroRio").onchange = () => {
+      const rioVal = document.getElementById("iniFiltroRio").value;
+      const iniEl = document.getElementById("iniDataIni");
+      const fimEl = document.getElementById("iniDataFim");
+      if (rioVal === "SECA" || rioVal === "CHEIA") {
+        if (iniEl) iniEl.value = "";
+        if (fimEl) fimEl.value = "";
+        state.iniFoco = rioVal;
+      } else {
+        state.iniFoco = "";
+      }
+      state.iniAtalhoAtivo = "";
+      carregarInicio();
+    };
     document.getElementById("btnExplicarGraficoIA").onclick = () => {
       window.SazonaliseiChat.enviarMensagem("Explique de forma simples meu movimento do período e o que fazer agora.");
     };
 
+    document.querySelectorAll("[data-ini-foco]").forEach((b) => {
+      b.onclick = () => {
+        const foco = b.dataset.iniFoco;
+        state.iniFoco = foco;
+        state.iniAtalhoAtivo = "";
+        document.querySelectorAll("[data-ini-foco]").forEach((x) => x.classList.toggle("active", x === b));
+        const iniEl = document.getElementById("iniDataIni");
+        const fimEl = document.getElementById("iniDataFim");
+        const clEl = document.getElementById("iniFiltroClima");
+        const rioEl = document.getElementById("iniFiltroRio");
+        if (iniEl) iniEl.value = "";
+        if (fimEl) fimEl.value = "";
+        if (foco === "QUENTE" || foco === "CHUVOSO") {
+          if (clEl) clEl.value = foco;
+          if (rioEl) rioEl.value = "TODOS";
+        } else if (foco === "SECA") {
+          if (rioEl) rioEl.value = "SECA";
+          if (clEl) clEl.value = "TODOS";
+        } else {
+          if (clEl) clEl.value = "TODOS";
+          if (rioEl) rioEl.value = "TODOS";
+        }
+        carregarInicio();
+      };
+    });
+
     // PDV
     const buscaPdv = document.getElementById("buscaProdutoPdv");
-    buscaPdv.oninput = renderizarProdutosPdv;
+    buscaPdv.oninput = () => {
+      state.pdvGridIndex = 0;
+      renderizarProdutosPdv();
+    };
     buscaPdv.addEventListener("keydown", (e) => {
+      const parsed = parseEntradaPdv(buscaPdv.value);
+      const matches = filtrarOrdenarBusca(state.produtos, parsed.termo, (p) => `${p.nome} ${p.descricao || ""}`);
+      if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+        e.preventDefault();
+        if (matches.length > 0) {
+          state.pdvGridIndex = Math.min(matches.length - 1, (state.pdvGridIndex || 0) + 1);
+          renderizarProdutosPdv();
+        }
+        return;
+      }
+      if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+        e.preventDefault();
+        if (matches.length > 0) {
+          state.pdvGridIndex = Math.max(0, (state.pdvGridIndex || 0) - 1);
+          renderizarProdutosPdv();
+        }
+        return;
+      }
       if (e.key === "Enter") {
         e.preventDefault();
-        const parsed = parseEntradaPdv(buscaPdv.value);
-        const matches = filtrarOrdenarBusca(state.produtos, parsed.termo, (p) => `${p.nome} ${p.descricao || ""}`);
+        const idx = Math.min(matches.length - 1, Math.max(0, state.pdvGridIndex || 0));
         if (matches.length > 0) {
-          adicionarAoCarrinho(matches[0], parsed.qtd);
+          adicionarAoCarrinho(matches[idx], parsed.qtd);
           buscaPdv.value = "";
+          state.pdvGridIndex = 0;
           renderizarProdutosPdv();
         } else {
           toast("Nenhum produto encontrado para adicionar.");
         }
       }
     });
+
+    const inputCopilot = document.getElementById("inputPdvCopilot");
+    const btnCopilot = document.getElementById("btnEnviarPdvCopilot");
+    const statusCopilot = document.getElementById("pdvCopilotStatus");
+    async function enviarCopilotoPdv() {
+      const txt = (inputCopilot?.value || "").trim();
+      if (!txt) return;
+      if (statusCopilot) statusCopilot.textContent = "Interpretando itens para o carrinho...";
+      try {
+        const res = await api("/api/pdv/assistente-carrinho", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ texto: txt })
+        });
+        if (!res.sucesso) {
+          if (statusCopilot) statusCopilot.textContent = res.mensagem || "Não entendi o pedido.";
+          return;
+        }
+        const itens = res.itens || [];
+        let addCount = 0;
+        itens.forEach((it) => {
+          const prod = state.produtos.find((p) => Number(p.id) === Number(it.idProduto));
+          if (prod) {
+            adicionarAoCarrinho(prod, Number(it.quantidade || 1));
+            addCount++;
+          }
+        });
+        if (res.formaPagamento) {
+          const btnPay = document.querySelector(`.pay-btn[data-forma="${res.formaPagamento}"]`);
+          if (btnPay) btnPay.click();
+        }
+        if (res.idCliente) {
+          document.getElementById("selectClientePdv").value = String(res.idCliente);
+        }
+        if (res.valorRecebido) {
+          document.getElementById("inputValorRecebido").value = String(res.valorRecebido);
+          const tot = state.carrinho.reduce((a, i) => a + i.preco * i.quantidade, 0);
+          atualizarTroco(tot);
+        }
+        inputCopilot.value = "";
+        if (statusCopilot) statusCopilot.textContent = addCount > 0 ? `${addCount} item(ns) adicionado(s) ao cupom.` : (res.mensagem || "Atualizado.");
+      } catch (err) {
+        if (statusCopilot) statusCopilot.textContent = err.message || "Erro no copiloto.";
+      }
+    }
+    if (btnCopilot) btnCopilot.onclick = enviarCopilotoPdv;
+    if (inputCopilot) {
+      inputCopilot.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); enviarCopilotoPdv(); }
+      });
+    }
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
@@ -2424,18 +2791,75 @@
           return;
         }
         if (state.viewAtual === "vender") {
+          state.pdvCupomFocado = false;
           buscaPdv.value = "";
           renderizarProdutosPdv();
+          renderizarCarrinho();
           buscaPdv.focus();
         }
       }
       if (state.viewAtual === "vender") {
-        if (e.key === "F2") {
+        const tag = (document.activeElement?.tagName || "").toUpperCase();
+        const emInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+        if (e.key === "F1" || (e.key === "/" && !emInput)) {
+          e.preventDefault();
+          state.pdvCupomFocado = false;
+          renderizarCarrinho();
+          buscaPdv.focus();
+        } else if (e.key === "F2") {
           e.preventDefault();
           finalizarVendaPdv();
+        } else if (e.key === "F3") {
+          e.preventDefault();
+          state.pdvCupomFocado = !state.pdvCupomFocado;
+          if (state.pdvCupomFocado) {
+            state.pdvCupomIndex = Math.min(Math.max(0, state.carrinho.length - 1), state.pdvCupomIndex || 0);
+            if (document.activeElement) document.activeElement.blur();
+          }
+          renderizarCarrinho();
         } else if (e.key === "F4") {
           e.preventDefault();
           document.getElementById("selectClientePdv").focus();
+        } else if (e.key === "F6") {
+          e.preventDefault();
+          document.querySelector('.pay-btn[data-forma="PIX"]')?.click();
+        } else if (e.key === "F7") {
+          e.preventDefault();
+          document.querySelector('.pay-btn[data-forma="DINHEIRO"]')?.click();
+          document.getElementById("inputValorRecebido")?.focus();
+        } else if (e.key === "F8") {
+          e.preventDefault();
+          document.querySelector('.pay-btn[data-forma="CARTAO"]')?.click();
+        } else if (e.key === "F9") {
+          e.preventDefault();
+          document.querySelector('.pay-btn[data-forma="FIADO"]')?.click();
+        } else if (e.key === "F10") {
+          e.preventDefault();
+          inputCopilot?.focus();
+        } else if (state.pdvCupomFocado && !emInput && state.carrinho.length > 0) {
+          const idx = Math.min(state.carrinho.length - 1, Math.max(0, state.pdvCupomIndex || 0));
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            state.pdvCupomIndex = Math.min(state.carrinho.length - 1, idx + 1);
+            renderizarCarrinho();
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            state.pdvCupomIndex = Math.max(0, idx - 1);
+            renderizarCarrinho();
+          } else if (e.key === "+" || e.key === "=") {
+            e.preventDefault();
+            state.carrinho[idx].quantidade += 1;
+            renderizarCarrinho();
+          } else if (e.key === "-") {
+            e.preventDefault();
+            state.carrinho[idx].quantidade -= 1;
+            if (state.carrinho[idx].quantidade <= 0) state.carrinho.splice(idx, 1);
+            renderizarCarrinho();
+          } else if (e.key === "Delete") {
+            e.preventDefault();
+            state.carrinho.splice(idx, 1);
+            renderizarCarrinho();
+          }
         }
       }
     });
@@ -2546,20 +2970,47 @@
     document.getElementById("btnNovaCompraModal").onclick = abrirModalNovaCompra;
     document.getElementById("btnFotoNotaEstoque").onclick = () => window.SazonaliseiChat.abrirParaFoto();
     document.getElementById("buscaRastreioEst").oninput = renderizarListaRastreioEst;
+    document.querySelectorAll("[data-um-preset]").forEach((b) => {
+      b.onclick = () => {
+        const el = document.getElementById("umBase");
+        if (el) el.value = b.dataset.umPreset;
+      };
+    });
+    const btnCancUm = document.getElementById("btnCancelarEdicaoUnidade");
+    function resetarFormUnidade() {
+      state.unidadeEditando = null;
+      document.getElementById("umSigla").value = "";
+      document.getElementById("umSigla").disabled = false;
+      document.getElementById("umNome").value = "";
+      document.getElementById("umBase").value = "1";
+      document.getElementById("umDesc").value = "";
+      const tit = document.getElementById("tituloFormUnidade");
+      if (tit) tit.textContent = "Cadastrar Unidade de Medida";
+      if (btnCancUm) btnCancUm.classList.add("hidden");
+    }
+    if (btnCancUm) btnCancUm.onclick = resetarFormUnidade;
     document.getElementById("btnSalvarUnidade").onclick = async () => {
       try {
         const sigla = document.getElementById("umSigla").value.trim().toUpperCase();
         const nome = document.getElementById("umNome").value.trim();
+        const base = Number((document.getElementById("umBase").value || "1").replace(",", ".")) || 1;
         const descricao = document.getElementById("umDesc").value.trim();
-        await api("/api/unidades", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sigla, nome, descricao, base: true })
-        });
-        document.getElementById("umSigla").value = "";
-        document.getElementById("umNome").value = "";
-        document.getElementById("umDesc").value = "";
-        toast("Unidade salva!");
+        if (state.unidadeEditando) {
+          await api(`/api/unidades/${encodeURIComponent(state.unidadeEditando)}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ nome, descricao, base })
+          });
+          toast("Unidade atualizada!");
+        } else {
+          await api("/api/unidades", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sigla, nome, descricao, base })
+          });
+          toast("Unidade salva!");
+        }
+        resetarFormUnidade();
         await carregarUnidadesEstoque();
       } catch (e) {
         toast(e.message);

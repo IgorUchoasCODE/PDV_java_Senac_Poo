@@ -203,6 +203,7 @@ public class GeminiToolRegistry {
                 props.put("novoNome", prop("STRING", "Novo nome cadastral a ser gravado no produto (opcional)"));
                 props.put("nome", prop("STRING", "Novo nome do produto (alias para novoNome)"));
                 props.put("descricao", prop("STRING", "Nova descrição detalhada do produto (opcional)"));
+                props.put("siglaUnidade", prop("STRING", "Nova sigla da unidade de medida do produto, ex: 'UN', 'KG', 'CX' (opcional)"));
                 props.put("durabilidadeDias", prop("INTEGER", "Prazo padrão de durabilidade/validade em dias (ex: 15 para 15 dias)"));
                 props.put("dataValidadeLotes", prop("STRING", "Data de validade fixa para aplicar aos lotes ativos em estoque (YYYY-MM-DD, opcional)"));
                 props.put("atualizarLotes", prop("BOOLEAN", "Se true (padrão quando durabilidadeDias ou dataValidadeLotes é informado), atualiza a validade dos lotes ativos em estoque"));

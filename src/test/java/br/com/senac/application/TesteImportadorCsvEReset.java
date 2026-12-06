@@ -244,7 +244,7 @@ public class TesteImportadorCsvEReset {
                     "avulso;aleatório;" + prodTeste + ";1; R$ - ;-R$ 10,00 ;10/11",
                     "avulso;aleatório;" + prodTeste + ";-1; R$ 18,00 ;-R$ 3,00 ;10/11",
                     "avulso;naldo;" + prodTeste + ";2;-R$ 30,00 ; R$ 6,00 ;10/11",
-                    "avulso;Naldo;" + prodTeste + ";2;-R$ 36,00 ; R$ 8,00 ;10/11",
+                    "avulso;Lanche do Naldo;" + prodTeste + ";2;-R$ 36,00 ; R$ 8,00 ;10/11",
                     "entrada;" + fornTeste + ";" + prodTeste + ";12; R$ - ; ;10/11",
                     "avulso;Naldo;" + prodTeste + ";2;-R$ 33,00 ; R$ 6,00 ;9/11",
                     "avulso;aleatório;" + prodTeste + ";2;-R$ 36,00 ; R$ 8,00 ;9/11",

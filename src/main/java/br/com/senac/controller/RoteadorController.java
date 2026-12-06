@@ -220,11 +220,14 @@ public class RoteadorController {
                             nomeAtual = str(p, "nome", null);
                         }
                     }
+                    String siglaUm = str(p, "siglaUnidade",
+                            str(p, "siglaUm", str(p, "um", str(p, "unidade", null))));
                     Produto atualizado = produtoController.atualizarProdutoPorIdOuNome(
                             id,
                             nomeAtual,
                             novoNome,
-                            str(p, "descricao", null)
+                            str(p, "descricao", null),
+                            siglaUm
                     );
                     Integer durDias = p.containsKey("durabilidadeDias") && p.get("durabilidadeDias") != null
                             ? inteiro(p, "durabilidadeDias", 0) : null;

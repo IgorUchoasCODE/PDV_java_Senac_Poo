@@ -154,6 +154,11 @@ public class ValidadorProduto implements ValidadorExecucao {
                 if (novoNome != null && !novoNome.equalsIgnoreCase(depois.getNome())) {
                     return ResultadoValidacao.reprovado("O nome no banco (\"" + depois.getNome() + "\") não bate com o pedido (\"" + novoNome + "\").");
                 }
+                String novaUm = LeitorParametros.textoOuNulo(p, "siglaUnidade", "siglaUm", "um", "unidade");
+                if (novaUm != null && (depois.getUm() == null || !novaUm.equalsIgnoreCase(depois.getUm().getSigla()))) {
+                    String atualUm = depois.getUm() != null ? depois.getUm().getSigla() : "sem unidade";
+                    return ResultadoValidacao.reprovado("A unidade no banco (\"" + atualUm + "\") não bate com o pedido (\"" + novaUm + "\").");
+                }
                 return ResultadoValidacao.aprovado("Dados do produto #" + depois.getId() + " conferidos.");
             }
             case PRODUTO_CATALOGO_EXCLUIR -> {

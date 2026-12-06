@@ -19,6 +19,7 @@
 
   function normalizarProvedorLabel(id, nome) {
     const low = String(id || nome || "").toLowerCase();
+    if (low.includes("antigravity") || low.includes("agy")) return { cls: "prov-gemini", label: nome || "Antigravity CLI" };
     if (low.includes("gemini")) return { cls: "prov-gemini", label: nome || "Google Gemini" };
     if (low.includes("japiim") || low.includes("openai")) return { cls: "prov-japiim", label: nome || "Japiim Bemol" };
     return { cls: "", label: nome || "Assistente Local" };
@@ -74,6 +75,46 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function formatarLinhaChatHtml(linhaEscapada) {
+    return linhaEscapada
+      .replace(/^(#\d+)\b/, '<span class="chat-id-pill">$1</span>')
+      .replace(/(R\$\s*-?\d+(?:[.,]\d{1,4})?)/g, '<strong class="chat-money">$1</strong>')
+      .replace(/(\[(?:Alerta|Erro)\][^\n|]*)/g, '<span class="chat-warn-pill">$1</span>')
+      .replace(/\((Sem estoque)\)/gi, '<span class="chat-muted-pill">$1</span>');
+  }
+
+  function renderizarTextoChat(el, texto) {
+    const normalizado = String(texto || "")
+      .replace(/\r\n/g, "\n")
+      .replace(/⚠️|⚠/g, "[Alerta]")
+      .replace(/❌/g, "[Erro]")
+      .replace(/✅|✔/g, "-")
+      .replace(/:\s+(?=#\d+\b|\d+[.)]\s+|•\s+|-\s+)/g, ":\n")
+      .replace(/\s+(?=#\d+\s*-\s+)/g, "\n")
+      .replace(/\s+(?=(?:Nota|Lote|Produto|Cliente|Fornecedor|Pessoa|Item)\s+#\d+\b)/g, "\n")
+      .replace(/\s+•\s+/g, "\n• ");
+    const linhas = normalizado.split("\n");
+    const html = [];
+    for (const raw of linhas) {
+      const l = raw.trim();
+      if (!l) {
+        html.push('<div class="chat-spacer"></div>');
+        continue;
+      }
+      const esc = escapeHtml(l);
+      const ehItem = /^(?:#\d+\b|•\s+|-\s+|\*\s+|\d+[.)]\s+|(?:Nota|Lote|Produto|Cliente|Fornecedor|Pessoa|Item)\s+#\d+\b)/.test(l);
+      if (ehItem) {
+        const semMarcador = l.replace(/^(?:•|-|\*)\s+/, "");
+        html.push(`<div class="chat-list-item">${formatarLinhaChatHtml(escapeHtml(semMarcador))}</div>`);
+      } else if (l.endsWith(":") && l.length <= 90) {
+        html.push(`<div class="chat-list-title">${esc}</div>`);
+      } else {
+        html.push(`<div class="chat-line">${formatarLinhaChatHtml(esc)}</div>`);
+      }
+    }
+    el.innerHTML = html.join("");
   }
 
   function icon(name, size) {
@@ -178,6 +219,96 @@
 
     carregarBandeja();
     carregarResumoInicial(false);
+    initBalaoConsulta();
+  }
+
+  function atualizarRostoClimatico(climaRio) {
+    const wrap = document.getElementById("floatAvatarWrap");
+    const svgEl = document.getElementById("floatAvatarSvg");
+    const lbl = document.getElementById("floatClimaLabel");
+    if (!wrap || !svgEl) return;
+    const temp = Number(climaRio?.tempMedia ?? 27);
+    const chuva = Number(climaRio?.chuvaMm ?? 0);
+    wrap.classList.remove("clima-quente", "clima-frio", "clima-chuva");
+    const gotas = svgEl.querySelectorAll(".suor-gota");
+    const skin = svgEl.querySelector(".float-face-skin");
+    const blush = svgEl.querySelectorAll(".float-face-blush");
+    const mouth = svgEl.querySelector(".float-mouth");
+
+    if (temp >= 29) {
+      wrap.classList.add("clima-quente");
+      gotas.forEach((g) => g.classList.remove("hidden"));
+      if (skin) skin.setAttribute("fill", "#f5c2a8");
+      blush.forEach((b) => { b.setAttribute("fill", "#e0533c"); b.setAttribute("opacity", "0.55"); });
+      if (mouth) mouth.setAttribute("d", "M24 43 Q32 39 40 43");
+      if (lbl) lbl.textContent = `${temp.toFixed(0)}°C • Calor forte`;
+    } else if (temp < 24) {
+      wrap.classList.add("clima-frio");
+      gotas.forEach((g) => g.classList.add("hidden"));
+      if (skin) skin.setAttribute("fill", "#e3edf7");
+      blush.forEach((b) => { b.setAttribute("fill", "#6fa8dc"); b.setAttribute("opacity", "0.45"); });
+      if (mouth) mouth.setAttribute("d", "M24 43 Q28 40 32 43 Q36 46 40 43");
+      if (lbl) lbl.textContent = `${temp.toFixed(0)}°C • Friagem`;
+    } else if (chuva >= 5) {
+      wrap.classList.add("clima-chuva");
+      gotas.forEach((g) => g.classList.remove("hidden"));
+      if (skin) skin.setAttribute("fill", "#f2d8c2");
+      blush.forEach((b) => { b.setAttribute("fill", "#e58c73"); b.setAttribute("opacity", "0.28"); });
+      if (mouth) mouth.setAttribute("d", "M24 41 Q32 46 40 41");
+      if (lbl) lbl.textContent = `${temp.toFixed(0)}°C • Chuva`;
+    } else {
+      gotas.forEach((g) => g.classList.add("hidden"));
+      if (skin) skin.setAttribute("fill", "#f7d7b5");
+      blush.forEach((b) => { b.setAttribute("fill", "#e58c73"); b.setAttribute("opacity", "0.35"); });
+      if (mouth) mouth.setAttribute("d", "M24 41 Q32 47 40 41");
+      if (lbl) lbl.textContent = `${temp.toFixed(0)}°C • Ameno`;
+    }
+  }
+
+  function initBalaoConsulta() {
+    const fab = document.getElementById("btnFloatChatFab");
+    const panel = document.getElementById("floatChatPanel");
+    const btnClose = document.getElementById("btnFecharFloatChat");
+    const form = document.getElementById("floatChatForm");
+    const input = document.getElementById("floatChatInput");
+    const msgs = document.getElementById("floatChatMsgs");
+    if (!fab || !panel || !form) return;
+
+    fab.addEventListener("click", () => {
+      panel.classList.toggle("hidden");
+      if (!panel.classList.contains("hidden") && input) input.focus();
+    });
+    if (btnClose) btnClose.addEventListener("click", () => panel.classList.add("hidden"));
+
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const texto = (input?.value || "").trim();
+      if (!texto) return;
+      input.value = "";
+      const uDiv = document.createElement("div");
+      uDiv.className = "float-msg float-msg-user";
+      uDiv.textContent = texto;
+      msgs.appendChild(uDiv);
+
+      const loadDiv = document.createElement("div");
+      loadDiv.className = "float-msg float-msg-ai";
+      loadDiv.textContent = "Consultando dados...";
+      msgs.appendChild(loadDiv);
+      msgs.scrollTop = msgs.scrollHeight;
+
+      try {
+        const r = await fetch("/api/chat/texto", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mensagem: texto, sessao: SESSAO, somenteConsulta: true })
+        });
+        const d = await r.json();
+        renderizarTextoChat(loadDiv, d.resposta || d.mensagem || "Sem resposta no momento.");
+      } catch (e) {
+        loadDiv.textContent = "Não consegui consultar agora.";
+      }
+      msgs.scrollTop = msgs.scrollHeight;
+    });
   }
 
   function abrirChat(abrir) {
@@ -203,6 +334,7 @@
 
   function renderizarResumoInicial(d) {
     if (!d) return;
+    atualizarRostoClimatico(d.climaRio);
     if (d.provedorId || d.provedorNome) {
       setAvatarState("idle", d.provedorId, d.provedorNome, "Pronto para atender. Pergunte, fale ou envie uma foto.");
     }
@@ -332,7 +464,12 @@
     }
 
     const bodyTxt = document.createElement("div");
-    bodyTxt.textContent = texto;
+    bodyTxt.className = "msg-body-rich";
+    if (tipo === "ai") {
+      renderizarTextoChat(bodyTxt, texto);
+    } else {
+      bodyTxt.textContent = texto;
+    }
     div.appendChild(bodyTxt);
 
     if (tipo === "ai" && texto) {
@@ -612,6 +749,7 @@
     abrirChat,
     enviarMensagem,
     carregarResumoInicial,
+    atualizarRostoClimatico,
     setAvatarState,
     falarComAvatar,
     abrirParaFoto: () => {

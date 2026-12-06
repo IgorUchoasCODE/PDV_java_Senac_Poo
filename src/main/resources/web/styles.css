@@ -228,10 +228,10 @@ body.chatbot-only .chat-workspace {
 .main-content {
   flex: 1;
   min-width: 0;
-  max-width: 1280px;
+  max-width: 1480px;
   width: 100%;
   margin: 0 auto;
-  padding: 18px 24px;
+  padding: 20px 28px;
   overflow-x: hidden;
 }
 
@@ -1405,6 +1405,8 @@ textarea:focus {
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
   max-height: 92vh;
   overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
 }
 
 .modal-head {
@@ -1838,13 +1840,19 @@ kbd {
 .chart-box {
   position: relative;
   width: 100%;
-  height: 300px;
+  height: 350px;
 }
 
 .chart-box-sm {
   position: relative;
   width: 100%;
-  height: 250px;
+  height: 300px;
+}
+
+@media (max-width: 1120px) {
+  .charts-two-col {
+    grid-template-columns: 1fr;
+  }
 }
 
 .chart-box canvas,
@@ -2085,4 +2093,495 @@ kbd {
   display: block;
   color: var(--muted);
   font-size: 0.76rem;
+}
+
+/* ==================== BALAO FLUTUANTE GLOBAL (CONSULTA + ROSTO CLIMATICO) ==================== */
+.float-chat-fab {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px 8px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 8px 26px rgba(28, 25, 23, 0.16);
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.float-chat-fab:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 30px rgba(28, 25, 23, 0.22);
+}
+
+.float-chat-fab-label {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.2;
+}
+
+.float-chat-fab-label strong {
+  font-size: 0.88rem;
+}
+
+.float-chat-fab-label small {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.float-avatar-wrap {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--primary-soft);
+  flex-shrink: 0;
+}
+
+.float-avatar-wrap.clima-quente {
+  background: #fde8df;
+}
+
+.float-avatar-wrap.clima-frio {
+  background: #dfeefb;
+  animation: frioTremor 2.4s ease-in-out infinite;
+}
+
+.float-avatar-wrap.clima-chuva {
+  background: #e2ecf5;
+}
+
+@keyframes frioTremor {
+  0%, 80%, 100% { transform: translateX(0); }
+  84% { transform: translateX(-1.5px); }
+  88% { transform: translateX(1.5px); }
+  92% { transform: translateX(-1.2px); }
+  96% { transform: translateX(1.2px); }
+}
+
+.suor-gota {
+  animation: suorPinga 1.8s ease-in-out infinite;
+}
+
+@keyframes suorPinga {
+  0%, 100% { transform: translateY(0); opacity: 0.9; }
+  60% { transform: translateY(3px); opacity: 0.45; }
+}
+
+.float-chat-panel {
+  position: fixed;
+  right: 22px;
+  bottom: 84px;
+  z-index: 65;
+  width: min(400px, calc(100vw - 32px));
+  max-height: 540px;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 16px 40px rgba(28, 25, 23, 0.22);
+  overflow: hidden;
+}
+
+.float-chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--border);
+}
+
+.float-chat-header-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.float-chat-badge-ro {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.float-chat-msgs {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 220px;
+  max-height: 340px;
+}
+
+.float-msg {
+  padding: 9px 12px;
+  border-radius: 12px;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  max-width: 88%;
+}
+
+.float-msg-user {
+  align-self: flex-end;
+  background: var(--primary);
+  color: #fff;
+}
+
+.float-msg-ai {
+  align-self: flex-start;
+  background: var(--surface-alt);
+  color: var(--ink);
+  border: 1px solid var(--border);
+}
+
+.float-chat-form {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.float-chat-form input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ==================== HOVER CARD GRAFICO INICIO & CHIPS ANALITICOS ==================== */
+.chart-hover-card {
+  position: absolute;
+  z-index: 25;
+  width: 280px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(28, 25, 23, 0.18);
+  pointer-events: auto;
+  font-size: 0.88rem;
+}
+
+.chart-hover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.badge-dia {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.badge-dia.BOM {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.badge-dia.ESTAVEL {
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.badge-dia.RUIM {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.chart-hover-ia-resp {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-alt);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+.metric-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.metric-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  color: var(--ink);
+}
+
+.metric-chip.up {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.metric-chip.down {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.evidence-box {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.evidence-bar-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 130px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+  font-size: 0.85rem;
+}
+
+.evidence-bar-row strong {
+  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.seasonal-shortcuts-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 8px 0 12px;
+}
+
+.seasonal-shortcuts-title {
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.seasonal-shortcuts-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.seasonal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.seasonal-chip:hover {
+  transform: translateY(-1px);
+  border-color: var(--primary);
+}
+
+.seasonal-chip.active {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary-soft);
+}
+
+.seasonal-chip.tom-pico { background: rgba(31, 111, 84, 0.11); border-color: rgba(31, 111, 84, 0.35); color: #165942; }
+.seasonal-chip.tom-baixa { background: rgba(217, 119, 6, 0.11); border-color: rgba(217, 119, 6, 0.35); color: #92400e; }
+.seasonal-chip.tom-perda { background: rgba(185, 28, 28, 0.10); border-color: rgba(185, 28, 28, 0.32); color: #991b1b; }
+.seasonal-chip.tom-cheia { background: rgba(37, 99, 235, 0.10); border-color: rgba(37, 99, 235, 0.32); color: #1e40af; }
+.seasonal-chip.tom-seca { background: rgba(180, 83, 9, 0.11); border-color: rgba(180, 83, 9, 0.35); color: #78350f; }
+.seasonal-chip.tom-chuva { background: rgba(79, 70, 229, 0.10); border-color: rgba(79, 70, 229, 0.32); color: #3730a3; }
+.seasonal-chip.tom-quente { background: rgba(234, 88, 12, 0.11); border-color: rgba(234, 88, 12, 0.35); color: #9a3412; }
+
+body.dark-theme .seasonal-chip.tom-pico { color: #6ee7b7; }
+body.dark-theme .seasonal-chip.tom-baixa { color: #fcd34d; }
+body.dark-theme .seasonal-chip.tom-perda { color: #fca5a5; }
+body.dark-theme .seasonal-chip.tom-cheia { color: #93c5fd; }
+body.dark-theme .seasonal-chip.tom-seca { color: #fdba74; }
+body.dark-theme .seasonal-chip.tom-chuva { color: #a5b4fc; }
+body.dark-theme .seasonal-chip.tom-quente { color: #fdba74; }
+
+.evidence-bar-track {
+  height: 9px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.evidence-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+}
+
+/* ==================== PDV TECLADO, COPILOTO & MODAL COMPARTILHADO ==================== */
+.prod-card.kbd-focus,
+.cart-item.kbd-focus {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+  background: var(--primary-soft);
+}
+
+.pdv-copilot-box {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+
+.pdv-copilot-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.pdv-copilot-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.lote-select-inline {
+  margin-top: 6px;
+  font-size: 0.82rem;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  width: 100%;
+}
+
+.modal-shared-header {
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+
+.msg-body-rich,
+.float-msg-ai {
+  white-space: normal;
+}
+
+.chat-list-title {
+  font-weight: 700;
+  margin: 6px 0 4px;
+  color: var(--ink);
+}
+
+.chat-list-item {
+  padding: 5px 8px;
+  margin: 3px 0;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.035);
+  border-left: 3px solid var(--primary);
+  line-height: 1.45;
+}
+
+.chat-line {
+  line-height: 1.48;
+  margin: 2px 0;
+}
+
+.chat-spacer {
+  height: 6px;
+}
+
+.chat-id-pill {
+  display: inline-block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82em;
+  font-weight: 700;
+  padding: 1px 6px;
+  margin-right: 4px;
+  border-radius: 6px;
+  background: rgba(14, 116, 144, 0.12);
+  color: var(--primary);
+}
+
+.chat-money {
+  color: #15803d;
+  font-weight: 700;
+}
+
+.chat-warn-pill {
+  display: inline-block;
+  font-size: 0.82em;
+  font-weight: 600;
+  padding: 1px 6px;
+  margin-left: 4px;
+  border-radius: 6px;
+  background: rgba(220, 38, 38, 0.12);
+  color: #b91c1c;
+}
+
+.chat-muted-pill {
+  display: inline-block;
+  font-size: 0.82em;
+  padding: 1px 6px;
+  margin-left: 4px;
+  border-radius: 6px;
+  background: rgba(100, 116, 139, 0.14);
+  color: #475569;
+}
+
+@media (max-width: 768px) {
+  body:has(#view-chatbot.active) .float-chat-fab,
+  body:has(#view-chatbot.active) .float-chat-panel {
+    display: none !important;
+  }
+
+  .main-content,
+  .chat-card,
+  #view-chatbot {
+    padding-bottom: 18px;
+  }
+
+  .float-chat-fab {
+    right: 12px;
+    bottom: 12px;
+    padding: 6px 10px 6px 6px;
+    opacity: 0.92;
+  }
+
+  .float-chat-fab-label small {
+    display: none;
+  }
 }

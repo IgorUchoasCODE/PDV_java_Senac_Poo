@@ -139,16 +139,75 @@
       labelKey: "dia",
       valKey: "faturamento"
     });
-    window.SazonaliseiCharts.desenharGraficoMovimento("graficoConsumoDiario", d.serieDiaria || [], null);
+
+    const serieBruta = d.serieDiaria || [];
+    const { serieAgrupada, rotuloEscala, mediaEst, mediaAlt, mediaBx } = agruparSeriePorHorizonte(serieBruta);
+    const titEvol = document.getElementById("tituloEvolucaoConsumo");
+    if (titEvol) titEvol.textContent = `Evolução no Período (${rotuloEscala})`;
+    const provaBox = document.getElementById("anaConsProvaBox");
+    if (provaBox) {
+      provaBox.innerHTML = `
+        <strong>Como calculamos este período:</strong>
+        <div class="metric-chips">
+          <span class="metric-chip">Agrupamento: <strong>${rotuloEscala}</strong> (${serieBruta.length} dias)</span>
+          <span class="metric-chip">Média Estável: <strong>${moeda(mediaEst)}</strong></span>
+          <span class="metric-chip down">Média de Alta (Pico): <strong>${moeda(mediaAlt)}</strong></span>
+          <span class="metric-chip up">Média de Baixa: <strong>${moeda(mediaBx)}</strong></span>
+        </div>
+        <small class="status-text" style="display:block;margin-top:6px;">${esc(vg.criterioClassificacao || "Classificação baseada na comparação direta com a média do período.")}</small>
+      `;
+    }
+    window.SazonaliseiCharts.desenharGraficoBarrasComparativo("graficoConsumoDiario", serieAgrupada, {
+      labelKey: "data",
+      valKey: "faturamento",
+      linhasGuia: [
+        { valor: mediaAlt, cor: "#1f6f54", label: "Média Alta" },
+        { valor: mediaEst, cor: "#2b5b84", label: "Média Estável" },
+        { valor: mediaBx, cor: "#c2592c", label: "Média Baixa" }
+      ]
+    });
+
     window.SazonaliseiCharts.desenharGraficoRosca("graficoConsumoFaixas", [
-      { label: "Alta Demanda", valor: dist.alta || 0 },
-      { label: "Média Demanda", valor: dist.media || 0 },
-      { label: "Baixa Demanda", valor: dist.baixa || 0 }
+      { label: "Fiéis / Compram Muito", valor: dist.alta || 0 },
+      { label: "Regulares / Na Média", valor: dist.media || 0 },
+      { label: "Ocasionais / Baixo Giro", valor: dist.baixa || 0 }
     ], (dist.total || 0) + " clientes");
 
     renderizarListaClientesConsumo();
     renderizarClienteIsolado(d.clienteSelecionado);
-    renderizarProdutosPorPadrao(d.produtosPorPadrao || []);
+    renderizarProdutosPorPadrao(d.produtosPorPadrao || [], vg);
+  }
+
+  function agruparSeriePorHorizonte(serie) {
+    const lista = Array.isArray(serie) ? serie : [];
+    const n = lista.length;
+    let bucketSize = 1;
+    let rotuloEscala = "Diário";
+    if (n > 365) { bucketSize = 90; rotuloEscala = "Trimestral"; }
+    else if (n > 120) { bucketSize = 30; rotuloEscala = "Mensal"; }
+    else if (n > 31) { bucketSize = 7; rotuloEscala = "Semanal"; }
+
+    const agrupada = [];
+    for (let i = 0; i < n; i += bucketSize) {
+      const slice = lista.slice(i, i + bucketSize);
+      const soma = slice.reduce((acc, p) => acc + Number(p.faturamento || 0), 0);
+      const prim = slice[0] || {};
+      const ult = slice[slice.length - 1] || prim;
+      const lbl = bucketSize === 1
+        ? String(prim.data || "").slice(0, 5)
+        : `${String(prim.data || "").slice(0, 5)}–${String(ult.data || "").slice(0, 5)}`;
+      agrupada.push({ data: lbl, faturamento: soma, padrao: "MEDIA" });
+    }
+    const positivos = agrupada.map((x) => x.faturamento).filter((v) => v > 0).sort((a, b) => a - b);
+    const mediaEst = positivos.length ? positivos.reduce((a, b) => a + b, 0) / positivos.length : 0;
+    const q = Math.max(1, Math.floor(positivos.length / 3));
+    const mediaBx = positivos.length ? positivos.slice(0, q).reduce((a, b) => a + b, 0) / q : 0;
+    const mediaAlt = positivos.length ? positivos.slice(-q).reduce((a, b) => a + b, 0) / q : 0;
+    agrupada.forEach((x) => {
+      if (mediaEst > 0 && x.faturamento >= mediaEst * 1.18) x.padrao = "ALTA";
+      else if (mediaEst > 0 && x.faturamento <= mediaEst * 0.78) x.padrao = "BAIXA";
+    });
+    return { serieAgrupada: agrupada, rotuloEscala, mediaEst, mediaAlt, mediaBx };
   }
 
   function renderizarListaClientesConsumo() {
@@ -201,8 +260,11 @@
     }
 
     anaState.clienteIdSelecionado = c.idCliente;
+    anaState.clienteAtualObj = c;
     const ctx = c.perfilContexto || {};
-    const tops = (c.topProdutos || []).map((p) => `${esc(p.produto)} (${p.quantidade} / ${moeda(p.valor)})`).join(" • ");
+    const topsChips = (c.topProdutos || []).map((p) =>
+      `<span class="metric-chip"><strong>${esc(p.produto)}</strong> (${p.quantidade} • ${moeda(p.valor)})</span>`
+    ).join("");
 
     box.innerHTML = `
       <div class="vinculo-stage">
@@ -212,13 +274,28 @@
           <div class="resumo-tile"><strong>Ticket &amp; Frequência</strong><div>${moeda(c.ticketMedio)} • a cada ${c.frequenciaMediaDias || 0}d</div></div>
           <div class="resumo-tile"><strong>Melhor Dia</strong><div>${esc(c.melhorDiaSemana)} • Sem comprar: ${c.diasSemComprar >= 0 ? c.diasSemComprar + "d" : "-"}</div></div>
         </div>
-        <p class="status-text"><strong>Top produtos:</strong> ${tops || "Sem itens registrados"}</p>
-        <p class="status-text"><strong>Contexto (R$):</strong> 5º Dia Útil ${moeda(ctx.quintoDiaUtil)} • Dia Útil ${moeda(ctx.diaUtilComum)} • FDS/Feriado ${moeda(ctx.fimSemanaFeriado)} • Calor ${moeda(ctx.calor)} • Chuva ${moeda(ctx.chuva)} • Eventos ${moeda(ctx.eventos)}</p>
+        <div style="margin-top:8px;">
+          <strong style="font-size:0.86rem;">Top produtos:</strong>
+          <div class="metric-chips">${topsChips || '<span class="metric-chip">Sem itens registrados</span>'}</div>
+        </div>
+        <div style="margin-top:8px;">
+          <strong style="font-size:0.86rem;">Contexto de compra:</strong>
+          <div class="metric-chips">
+            <span class="metric-chip">5º Dia Útil: <strong>${moeda(ctx.quintoDiaUtil)}</strong></span>
+            <span class="metric-chip">Dia Útil: <strong>${moeda(ctx.diaUtilComum)}</strong></span>
+            <span class="metric-chip">FDS/Feriado: <strong>${moeda(ctx.fimSemanaFeriado)}</strong></span>
+            <span class="metric-chip">Calor: <strong>${moeda(ctx.calor)}</strong></span>
+            <span class="metric-chip">Chuva: <strong>${moeda(ctx.chuva)}</strong></span>
+            <span class="metric-chip">Eventos: <strong>${moeda(ctx.eventos)}</strong></span>
+          </div>
+        </div>
       </div>
     `;
 
     if (grafWrap) {
-      const serieCli = (c.serieMensal && c.serieMensal.length)
+      const escalaEl = document.getElementById("selEscalaCliente");
+      const escala = escalaEl ? escalaEl.value : "AUTO";
+      const brutaCli = (c.serieMensal && c.serieMensal.length)
         ? c.serieMensal
         : [
             { mes: "5º Dia Útil", valor: Number(ctx.quintoDiaUtil || 0), padrao: "ALTA" },
@@ -228,8 +305,20 @@
             { mes: "Chuva", valor: Number(ctx.chuva || 0), padrao: "BAIXA" },
             { mes: "Eventos", valor: Number(ctx.eventos || 0), padrao: "ALTA" }
           ];
+      const serieCli = agruparSerieClienteEscala(brutaCli, escala);
+      const vals = serieCli.map((x) => Number(x.valor || 0)).filter((v) => v > 0).sort((a, b) => a - b);
+      const medEst = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+      const q = Math.max(1, Math.floor(vals.length / 3));
+      const medBx = vals.length ? vals.slice(0, q).reduce((a, b) => a + b, 0) / q : 0;
+      const medAlt = vals.length ? vals.slice(-q).reduce((a, b) => a + b, 0) / q : 0;
       grafWrap.classList.remove("hidden");
-      window.SazonaliseiCharts.desenharGraficoClienteMensal("graficoClienteIsolado", serieCli);
+      window.SazonaliseiCharts.desenharGraficoClienteMensal("graficoClienteIsolado", serieCli, {
+        linhasGuia: vals.length >= 3 ? [
+          { valor: medAlt, cor: "#1f6f54", label: "Média Alta" },
+          { valor: medEst, cor: "#2b5b84", label: "Média Estável" },
+          { valor: medBx, cor: "#c2592c", label: "Média Baixa" }
+        ] : []
+      });
     }
 
     const m = c.mapeamento || {};
@@ -244,24 +333,120 @@
     form.classList.remove("hidden");
   }
 
-  function renderizarProdutosPorPadrao(lista) {
+  function agruparSerieClienteEscala(serie, escala) {
+    const lista = Array.isArray(serie) ? serie : [];
+    const n = lista.length;
+    if (n <= 6 || escala === "MENSAL") return lista;
+    let grupo = 1;
+    if (escala === "BIMESTRAL") grupo = 2;
+    else if (escala === "TRIMESTRAL") grupo = 3;
+    else if (escala === "SEMESTRAL") grupo = 6;
+    else if (escala === "AUTO") {
+      if (n > 20) grupo = 3;
+      else if (n > 13) grupo = 2;
+    }
+    if (grupo === 1) return lista;
+    const out = [];
+    for (let i = 0; i < n; i += grupo) {
+      const sl = lista.slice(i, i + grupo);
+      const soma = sl.reduce((s, x) => s + Number(x.valor || 0), 0);
+      const ini = String(sl[0]?.mes || "").slice(2, 7);
+      const fim = String(sl[sl.length - 1]?.mes || "").slice(2, 7);
+      out.push({ mes: `${ini}..${fim}`, valor: soma, padrao: sl[0]?.padrao || "MEDIA" });
+    }
+    return out;
+  }
+
+  function renderizarProdutosPorPadrao(lista, vg) {
     const box = document.getElementById("anaListaProdutosPadrao");
     box.innerHTML = "";
-    if (lista.length === 0) {
+    const validos = (lista || []).filter((p) => p && p.nome && String(p.nome).trim() !== "" && Number(p.quantidade || 0) > 0);
+    if (validos.length === 0) {
       box.innerHTML = '<p class="subtitle">Nenhum produto vendido no período.</p>';
       return;
     }
-    lista.slice(0, 30).forEach((p) => {
+    const mediaFatProd = validos.reduce((s, p) => s + Number(p.faturamento || 0), 0) / validos.length;
+    validos.slice(0, 30).forEach((p) => {
+      const pad = String(p.padrao || "MEDIA").toUpperCase();
+      const rotuloGiro = pad === "ALTA" ? "Giro Alto (+25% média)" : (pad === "BAIXA" ? "Giro Lento (<75% média)" : "Giro Estável (na média)");
       const row = document.createElement("div");
       row.className = "row-card";
+      row.style.cursor = "pointer";
       row.innerHTML = `
         <div class="row-card-info">
-          <strong>${esc(p.nome)} ${badgePadrao(p.padrao)}</strong>
-          <small>Qtd: ${p.quantidade} ${esc(p.unidade)} • Faturamento: ${moeda(p.faturamento)} • Ocorrências: ${p.ocorrencias} • Melhor clima: ${esc(p.melhorClima)}</small>
+          <strong>${esc(p.nome)} ${badgePadrao(p.padrao)} <small style="font-weight:600;color:var(--muted);">(${rotuloGiro})</small></strong>
+          <div class="metric-chips">
+            <span class="metric-chip">Qtd: <strong>${p.quantidade} ${esc(p.unidade)}</strong></span>
+            <span class="metric-chip">Faturamento: <strong>${moeda(p.faturamento)}</strong></span>
+            <span class="metric-chip">Ocorrências: ${p.ocorrencias}</span>
+            <span class="metric-chip">Melhor clima: ${esc(p.melhorClima)}</span>
+          </div>
         </div>
+        <button type="button" class="btn-soft btn-sm">Ver Análise</button>
       `;
+      row.onclick = () => abrirModalProdutoAnalise(p, mediaFatProd);
       box.appendChild(row);
     });
+  }
+
+  function abrirModalProdutoAnalise(p, mediaFatLoja) {
+    const backdrop = document.getElementById("modalBackdrop");
+    const titulo = document.getElementById("modalTitulo");
+    const corpo = document.getElementById("modalCorpo");
+    if (!backdrop || !titulo || !corpo) return;
+    const diffPct = mediaFatLoja > 0 ? (((Number(p.faturamento || 0) - mediaFatLoja) / mediaFatLoja) * 100) : 0;
+    const pctBarra = mediaFatLoja > 0 ? Math.min(100, Math.max(8, (Number(p.faturamento || 0) / (mediaFatLoja * 2)) * 100)) : 50;
+    titulo.textContent = `Análise Profunda — ${p.nome}`;
+    corpo.innerHTML = `
+      <div class="evidence-box">
+        <strong>Por que este produto foi classificado como ${esc(p.padrao)}?</strong>
+        <p class="status-text" style="margin:6px 0;">
+          Faturamento do produto: <strong>${moeda(p.faturamento)}</strong> (${diffPct >= 0 ? "+" : ""}${diffPct.toFixed(0)}% comparado à média dos produtos da loja de <strong>${moeda(mediaFatLoja)}</strong>).
+        </p>
+        <div class="evidence-bar-row">
+          <span>Este Produto</span>
+          <div class="evidence-bar-track"><div class="evidence-bar-fill" style="width:${pctBarra}%"></div></div>
+          <strong>${moeda(p.faturamento)}</strong>
+        </div>
+        <div class="evidence-bar-row">
+          <span>Média da Loja</span>
+          <div class="evidence-bar-track"><div class="evidence-bar-fill" style="width:50%;background:var(--info);"></div></div>
+          <strong>${moeda(mediaFatLoja)}</strong>
+        </div>
+      </div>
+      <div class="metric-chips" style="margin-top:12px;">
+        <span class="metric-chip">Quantidade vendida: <strong>${p.quantidade} ${esc(p.unidade)}</strong></span>
+        <span class="metric-chip">Vendas registradas: <strong>${p.ocorrencias}</strong></span>
+        <span class="metric-chip">Melhor clima: <strong>${esc(p.melhorClima)}</strong></span>
+      </div>
+      <div style="margin-top:14px;">
+        <button id="btnAnalisarProdIaModal" class="btn-primary btn-sm" type="button">Analisar Produto com IA</button>
+        <div id="respProdIaModal" class="evidence-box hidden" style="margin-top:10px;"></div>
+      </div>
+    `;
+    backdrop.classList.remove("hidden");
+    const btnIa = document.getElementById("btnAnalisarProdIaModal");
+    const respBox = document.getElementById("respProdIaModal");
+    if (btnIa && respBox) {
+      btnIa.onclick = async () => {
+        respBox.classList.remove("hidden");
+        respBox.textContent = "Consultando IA sobre este produto...";
+        try {
+          const r = await api("/api/chat/texto", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              somenteConsulta: true,
+              sessao: "analise-produto",
+              mensagem: `Analise de forma pratica e curta o produto '${p.nome}': vendeu ${p.quantidade} ${p.unidade} (faturamento ${moeda(p.faturamento)}, media da loja ${moeda(mediaFatLoja)}, padrao ${p.padrao}, melhor clima ${p.melhorClima}). O que devo fazer de estoque e preco?`
+            })
+          });
+          respBox.textContent = r.resposta || "Sem resposta no momento.";
+        } catch (e) {
+          respBox.textContent = "Não foi possível consultar a IA agora.";
+        }
+      };
+    }
   }
 
   async function salvarMapeamentoCliente() {
@@ -355,16 +540,36 @@
       fornecedores.map((f) => ({ label: f.nomeFornecedor, valor: f.totalInvestido })),
       fornecedores.length + " forn."
     );
-    window.SazonaliseiCharts.desenharGraficoFlutuacaoPrecos("graficoFlutuacaoPrecos", d.seriesFlutuacao || []);
+    const selProdFlut = document.getElementById("selProdFlutuacao");
+    const todasSeriesFlut = d.seriesFlutuacao || [];
+    if (selProdFlut) {
+      const prodsUnicos = [];
+      todasSeriesFlut.forEach((s) => {
+        (s.pontos || []).forEach((pt) => {
+          const np = String(pt.produto || "").trim();
+          if (np && !prodsUnicos.includes(np)) prodsUnicos.push(np);
+        });
+      });
+      const prevSel = selProdFlut.value;
+      selProdFlut.innerHTML = prodsUnicos.length
+        ? prodsUnicos.map((np) => `<option value="${esc(np)}">${esc(np)}</option>`).join("")
+        : '<option value="">Todos os produtos</option>';
+      if (prevSel && prodsUnicos.includes(prevSel)) selProdFlut.value = prevSel;
+      selProdFlut.onchange = () => desenharFlutuacaoFiltrada(todasSeriesFlut, selProdFlut.value);
+      desenharFlutuacaoFiltrada(todasSeriesFlut, selProdFlut.value);
+    } else {
+      window.SazonaliseiCharts.desenharGraficoFlutuacaoPrecos("graficoFlutuacaoPrecos", todasSeriesFlut);
+    }
 
     const listaF = document.getElementById("anaListaFornecedores");
     listaF.innerHTML = "";
     fornecedores.forEach((f) => {
       const corMargem = f.faixaMargem === "VERDE" ? "bar-verde" : (f.faixaMargem === "AMARELO" ? "bar-amarelo" : "bar-vermelho");
       const larguraMargem = Math.min(100, Math.max(8, Number(f.margemLucroPct || 0)));
-      const flutuacoes = (f.flutuacaoProdutos || [])
-        .map((fp) => `${esc(fp.nomeProduto)}: médio ${moeda(fp.custoMedio)} (${moeda(fp.menorCusto)}–${moeda(fp.maiorCusto)}, var ${fp.variacaoPct}% ${esc(fp.tendencia)})`)
-        .join(" | ");
+      const flutuacaoChips = (f.flutuacaoProdutos || []).map((fp) => {
+        const cls = fp.tendencia === "SUBINDO" ? "up" : (fp.tendencia === "CAINDO" ? "down" : "");
+        return `<span class="metric-chip ${cls}"><strong>${esc(fp.nomeProduto)}</strong>: ${moeda(fp.custoMedio)} (${fp.variacaoPct}% ${esc(fp.tendencia)})</span>`;
+      }).join("");
       const razoes = (f.justificativaPorQue || []).map((r) => `<li>${esc(r)}</li>`).join("");
 
       const card = document.createElement("div");
@@ -381,12 +586,27 @@
         <div class="resumo-grid">
           <div class="resumo-tile"><strong>Compras &amp; Giro</strong><div>${f.totalNotasCompra} compras (${f.quantidadeComprada} un) • Giro ${f.taxaGiroPct}%</div></div>
           <div class="resumo-tile"><strong>Investido → Lucro FIFO</strong><div>${moeda(f.totalInvestido)} → ${moeda(f.lucroBrutoGerado)} (${f.margemLucroPct}%)</div></div>
-          <div class="resumo-tile"><strong>Qualidade &amp; Perdas</strong><div>Qualidade ${f.scoreQualidade}/100 • Perda ${f.taxaPerdaPct}% (${f.totalDevolucoes} devol.)</div></div>
+          <div class="resumo-tile"><strong>Qualidade &amp; Parados</strong><div>Qualidade ${f.scoreQualidade}/100 • Parados: ${f.lotesParados || 0} lote(s)</div></div>
         </div>
-        <div class="margin-bar-wrap"><div class="margin-bar-fill ${corMargem}" style="width:${larguraMargem}%"></div></div>
-        <p class="status-text"><strong>Flutuação de preços:</strong> ${flutuacoes || "Sem variação registrada"}</p>
-        <details><summary><strong>Por quê deste score? (Janela ideal: ${esc(f.janelaIdealCompra)})</strong></summary><ul>${razoes}</ul></details>
+        <div class="evidence-box">
+          <div class="evidence-bar-row"><span>Qualidade (Giro/Perdas)</span><div class="evidence-bar-track"><div class="evidence-bar-fill" style="width:${Math.min(100, Number(f.scoreQualidade || 0))}%"></div></div><strong>${f.scoreQualidade}/100</strong></div>
+          <div class="evidence-bar-row"><span>Margem FIFO</span><div class="evidence-bar-track"><div class="evidence-bar-fill ${corMargem}" style="width:${larguraMargem}%"></div></div><strong>${f.margemLucroPct}%</strong></div>
+        </div>
+        <div style="margin-top:8px;">
+          <strong style="font-size:0.84rem;">Flutuação por produto:</strong>
+          <div class="metric-chips">${flutuacaoChips || '<span class="metric-chip">Sem variação registrada</span>'}</div>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px;">
+          <details style="flex:1;"><summary><strong>Por quê deste score? (Janela ideal: ${esc(f.janelaIdealCompra)})</strong></summary><ul>${razoes}</ul></details>
+          <button type="button" class="btn-soft btn-sm btn-ia-forn">Avaliar Fornecedor com IA</button>
+        </div>
       `;
+      const btnIaForn = card.querySelector(".btn-ia-forn");
+      if (btnIaForn) {
+        btnIaForn.onclick = () => window.SazonaliseiChat.enviarMensagem(
+          `Avalie o fornecedor '${f.nomeFornecedor}': Score ${f.scoreCustoBeneficio}/100, Qualidade ${f.scoreQualidade}/100, Margem FIFO ${f.margemLucroPct}%, Giro ${f.taxaGiroPct}%, Lotes parados: ${f.lotesParados || 0}. Vale manter ou renegociar?`
+        );
+      }
       listaF.appendChild(card);
     });
 
@@ -408,6 +628,14 @@
       `;
       compBox.appendChild(row);
     });
+  }
+
+  function desenharFlutuacaoFiltrada(todasSeries, nomeProd) {
+    const filtradas = (todasSeries || []).map((s) => {
+      const pts = (s.pontos || []).filter((pt) => !nomeProd || String(pt.produto || "").trim() === nomeProd);
+      return { ...s, pontos: pts };
+    }).filter((s) => s.pontos && s.pontos.length > 0);
+    window.SazonaliseiCharts.desenharGraficoFlutuacaoPrecos("graficoFlutuacaoPrecos", filtradas);
   }
 
   // ==================== SUB-ABA 3: FATORES EXTERNOS & DIAS UTEIS ====================
@@ -746,6 +974,19 @@
     document.getElementById("btnExcluirEventoMap").onclick = excluirEventoMap;
 
     document.getElementById("btnChatConsumo").onclick = () => window.SazonaliseiChat.enviarMensagem("Me mostre os padrões de consumo dos clientes em baixa, média e alta.");
+    const btnComoCalc = document.getElementById("btnComoCalculamosConsumo");
+    if (btnComoCalc) {
+      btnComoCalc.onclick = () => {
+        const box = document.getElementById("anaConsProvaBox");
+        if (box) box.classList.toggle("hidden");
+      };
+    }
+    const selEscala = document.getElementById("selEscalaCliente");
+    if (selEscala) {
+      selEscala.onchange = () => {
+        if (anaState.clienteAtualObj) renderizarClienteIsolado(anaState.clienteAtualObj);
+      };
+    }
     document.getElementById("btnChatFornecedores").onclick = () => window.SazonaliseiChat.enviarMensagem("Qual fornecedor tem o melhor custo-benefício, por quê e como está a flutuação de preços?");
     document.getElementById("btnChatFatores").onclick = () => window.SazonaliseiChat.enviarMensagem("Analise o desempenho em dias úteis, 5º dia útil, clima e nível dos rios.");
     document.getElementById("btnChatEventos").onclick = () => window.SazonaliseiChat.enviarMensagem("Quais eventos próximos, público-alvo e produtos indicados?");

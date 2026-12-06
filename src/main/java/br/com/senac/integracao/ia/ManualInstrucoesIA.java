@@ -190,15 +190,23 @@ public final class ManualInstrucoesIA {
         // Validações semânticas adicionais para rotas que aceitam identificação por ID ou Nome:
         if (r == RotaSistema.PRODUTO_CATALOGO_ATUALIZAR) {
             boolean temIdentificador = (params != null && params.get("idProduto") != null) ||
-                    (params != null && params.get("nomeAtual") != null && !params.get("nomeAtual").toString().isBlank());
+                    (params != null && params.get("nomeAtual") != null && !params.get("nomeAtual").toString().isBlank()) ||
+                    (params != null && params.get("nome") != null && !params.get("nome").toString().isBlank());
             if (!temIdentificador) {
                 faltando.add("idProduto");
             }
-            boolean temDadoAtualizacao = (params != null && params.get("novoNome") != null && !params.get("novoNome").toString().isBlank()) ||
-                    (params != null && params.get("nome") != null && !params.get("nome").toString().isBlank()) ||
-                    (params != null && params.get("descricao") != null && !params.get("descricao").toString().isBlank());
+            boolean temDadoAtualizacao = (params != null && (
+                    (params.get("novoNome") != null && !params.get("novoNome").toString().isBlank()) ||
+                    (params.get("nome") != null && !params.get("nome").toString().isBlank()) ||
+                    (params.get("descricao") != null && !params.get("descricao").toString().isBlank()) ||
+                    (params.get("siglaUnidade") != null && !params.get("siglaUnidade").toString().isBlank()) ||
+                    (params.get("siglaUm") != null && !params.get("siglaUm").toString().isBlank()) ||
+                    (params.get("um") != null && !params.get("um").toString().isBlank()) ||
+                    (params.get("unidade") != null && !params.get("unidade").toString().isBlank()) ||
+                    params.get("durabilidadeDias") != null ||
+                    (params.get("dataValidadeLotes") != null && !params.get("dataValidadeLotes").toString().isBlank())));
             if (!temDadoAtualizacao) {
-                faltando.add("novoNome");
+                faltando.add("novoNome_ou_siglaUnidade");
             }
         } else if (r == RotaSistema.PRODUTO_CATALOGO_ATUALIZAR_PRECO) {
             boolean temIdentificador = (params != null && params.get("idProduto") != null) ||

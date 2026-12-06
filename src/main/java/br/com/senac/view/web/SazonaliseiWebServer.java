@@ -247,12 +247,14 @@ public class SazonaliseiWebServer {
         server.createContext("/", new EstaticoHandler());
         server.createContext("/api/resumo-inicial", new JsonHandler(this::handleResumoInicial));
         server.createContext("/api/dashboard", new JsonHandler(this::handleDashboard));
+        server.createContext("/api/dashboard/explicar-dia", new PostJsonHandler(this::handleExplicarDiaDashboard));
         server.createContext("/api/produtos", new ProdutosHandler());
         server.createContext("/api/imagens/arquivo", new ImagensArquivoHandler());
         server.createContext("/api/unidades", new UnidadesHandler());
         server.createContext("/api/estoque", new JsonHandler(this::handleEstoque));
         server.createContext("/api/lotes", new LotesHandler());
         server.createContext("/api/pdv/interpretar-voz", new PostJsonHandler(this::handleInterpretarVozPdv));
+        server.createContext("/api/pdv/assistente-carrinho", new PostJsonHandler(this::handleAssistenteCarrinhoPdv));
         server.createContext("/api/notas", new NotasHandler());
         server.createContext("/api/pessoas", new PessoasHandler());
         server.createContext("/api/financeiro", new JsonHandler(this::handleFinanceiro));
@@ -309,6 +311,7 @@ public class SazonaliseiWebServer {
         LocalDate fimReq = parseLocalDateOpt(extrairQueryParam(q, "fim", ""));
         String filtroClima = extrairQueryParam(q, "clima", "TODOS").toUpperCase(Locale.ROOT);
         String filtroRio = extrairQueryParam(q, "rio", "TODOS").toUpperCase(Locale.ROOT);
+        String focoParam = extrairQueryParam(q, "foco", "").toUpperCase(Locale.ROOT);
 
         LocalDate hoje = LocalDate.now();
         List<Nota> todasNotas = safeList(roteador.notas().listarTodasNotas());
@@ -327,22 +330,36 @@ public class SazonaliseiWebServer {
                 if (ultimaDataReg == null || d.isAfter(ultimaDataReg)) ultimaDataReg = d;
             }
         }
-        LocalDate dataRefFim = fimReq != null ? fimReq : (ultimaDataReg != null ? ultimaDataReg : hoje);
+
+        List<Map<String, Object>> atalhosSazonais = calcularAtalhosSazonais(todasNotas, ultimaDataReg);
+        String alvoAtalhoId = resolverIdAtalhoPorFiltro(focoParam, filtroClima, filtroRio);
+        Map<String, Object> atalhoJump = (inicioReq == null && fimReq == null && alvoAtalhoId != null)
+                ? atalhosSazonais.stream().filter(a -> alvoAtalhoId.equals(a.get("id"))).findFirst().orElse(null)
+                : null;
+
+        LocalDate dataRefFim;
         LocalDate inicioJanela;
-        if (inicioReq != null) {
-            inicioJanela = inicioReq;
-        } else if ("7d".equals(periodoParam)) {
-            inicioJanela = dataRefFim.minusDays(6);
-        } else if ("90d".equals(periodoParam)) {
-            inicioJanela = dataRefFim.minusDays(89);
-        } else if ("tudo".equals(periodoParam)) {
-            inicioJanela = primeiraDataReg != null ? primeiraDataReg : dataRefFim.minusDays(29);
+        if (atalhoJump != null) {
+            inicioJanela = LocalDate.parse(String.valueOf(atalhoJump.get("inicio")));
+            dataRefFim = LocalDate.parse(String.valueOf(atalhoJump.get("fim")));
         } else {
-            inicioJanela = dataRefFim.minusDays(29);
+            dataRefFim = fimReq != null ? fimReq : (ultimaDataReg != null ? ultimaDataReg : hoje);
+            if (inicioReq != null) {
+                inicioJanela = inicioReq;
+            } else if ("7d".equals(periodoParam)) {
+                inicioJanela = dataRefFim.minusDays(6);
+            } else if ("90d".equals(periodoParam)) {
+                inicioJanela = dataRefFim.minusDays(89);
+            } else if ("tudo".equals(periodoParam)) {
+                inicioJanela = primeiraDataReg != null ? primeiraDataReg : dataRefFim.minusDays(29);
+            } else {
+                inicioJanela = dataRefFim.minusDays(29);
+            }
         }
         if (inicioJanela.isAfter(dataRefFim)) {
             inicioJanela = dataRefFim;
         }
+        boolean aplicarFiltroNotaPorDia = atalhoJump == null && focoParam.isBlank();
 
         BigDecimal fatHoje = BigDecimal.ZERO;
         BigDecimal fatPeriodo = BigDecimal.ZERO;
@@ -367,7 +384,7 @@ public class SazonaliseiWebServer {
                 if (d.equals(hoje)) fatHoje = fatHoje.add(val);
             }
             if (d.isBefore(inicioJanela) || d.isAfter(dataRefFim)) continue;
-            if (!notaAtendeClimaRioWeb(n, filtroClima, filtroRio)) continue;
+            if (aplicarFiltroNotaPorDia && !notaAtendeClimaRioWeb(n, filtroClima, filtroRio)) continue;
 
             double[] arr = mapaDiario.computeIfAbsent(d, k -> new double[8]);
             if (n.getVinculoFatorExterno() != null) {
@@ -526,10 +543,14 @@ public class SazonaliseiWebServer {
         metaPeriodo.put("periodo", periodoParam);
         metaPeriodo.put("clima", filtroClima);
         metaPeriodo.put("rio", filtroRio);
+        metaPeriodo.put("foco", focoParam);
+        metaPeriodo.put("atalhoAtivo", atalhoJump != null ? atalhoJump.get("id") : "");
+        metaPeriodo.put("pulouParaAtalho", atalhoJump != null);
 
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("kpis", kpis);
         resp.put("metaPeriodo", metaPeriodo);
+        resp.put("atalhosSazonais", atalhosSazonais);
         resp.put("climaRio", climaRio);
         resp.put("localizacaoAtual", climaRio.get("localizacaoAtual"));
         resp.put("previsaoDias", climaRio.get("previsaoDias"));
@@ -537,6 +558,69 @@ public class SazonaliseiWebServer {
         resp.put("alertas", alertas);
         resp.put("serieDiaria", serie);
         return resp;
+    }
+
+    private Map<String, Object> handleExplicarDiaDashboard(Map<String, Object> body) {
+        String dataBr = String.valueOf(body.getOrDefault("data", "hoje"));
+        double fat = parseDoubleSafe(body.get("faturamento"), 0.0);
+        double lucro = parseDoubleSafe(body.get("lucro"), 0.0);
+        double perdas = parseDoubleSafe(body.get("perdas"), 0.0);
+        double temp = parseDoubleSafe(body.get("tempMedia"), 28.0);
+        double chuva = parseDoubleSafe(body.get("chuvaMm"), 0.0);
+        double vazao = parseDoubleSafe(body.get("vazaoRio"), 4.8);
+        String stRio = String.valueOf(body.getOrDefault("statusRio", "NORMAL"));
+        String stClima = String.valueOf(body.getOrDefault("estadoClima", "AMENO"));
+        int qtdVendas = (int) parseDoubleSafe(body.get("qtdVendas"), 0);
+        String topProd = String.valueOf(body.getOrDefault("principalProduto", ""));
+        double mediaEstavel = parseDoubleSafe(body.get("mediaEstavelRef"), 0.0);
+        String classif = String.valueOf(body.getOrDefault("classificacaoDia", "ESTAVEL"));
+
+        double diffPct = mediaEstavel > 0 ? ((fat - mediaEstavel) / mediaEstavel) * 100.0 : 0.0;
+        String sinal = diffPct >= 0 ? "+" : "";
+        String resumoLocal = String.format(Locale.forLanguageTag("pt-BR"),
+                "Em %s (%s): faturamento de R$ %,.2f (%s%.0f%% vs media estavel de R$ %,.2f), lucro real de R$ %,.2f em %d venda(s)%s. Clima %s (%.1f°C, chuva %.1f mm) e rio em %s (%.1f m3/s)%s.",
+                dataBr, classif, fat, sinal, diffPct, mediaEstavel, lucro, qtdVendas,
+                !topProd.isBlank() ? " com destaque para " + topProd : "",
+                stClima.toLowerCase(Locale.ROOT), temp, chuva, stRio.toLowerCase(Locale.ROOT), vazao,
+                perdas > 0 ? String.format(Locale.forLanguageTag("pt-BR"), "; perdas registradas de R$ %,.2f", perdas) : "");
+
+        String explicacao = resumoLocal;
+        try {
+            ProvedorIA prov = agente != null ? agente.getProvedor() : null;
+            if (prov != null && prov.verificarPronto() == null) {
+                String prompt = "Explique em no maximo 2 frases curtas e praticas para o dono de um comercio amazonico o resultado deste dia, sem usar emojis: " + resumoLocal;
+                ProvedorIA.RespostaIA respIa = prov.conversar(new ProvedorIA.PedidoIA(prompt, null, null));
+                if (respIa != null && respIa.texto() != null && !respIa.texto().isBlank()
+                        && !respIa.texto().toLowerCase(Locale.ROOT).contains("erro")) {
+                    explicacao = FormatadorSaidaIA.limparParaChatWeb(respIa.texto());
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return Map.of("sucesso", true, "data", dataBr, "explicacao", explicacao, "resumoBase", resumoLocal);
+    }
+
+    private double parseDoubleSafe(Object val, double fallback) {
+        if (val == null) return fallback;
+        if (val instanceof Number n) return n.doubleValue();
+        try {
+            return Double.parseDouble(String.valueOf(val).trim().replace(",", "."));
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    private Map<String, Object> handleAssistenteCarrinhoPdv(Map<String, Object> body) {
+        String texto = body != null && body.get("texto") != null ? String.valueOf(body.get("texto")).trim() : "";
+        if (texto.isBlank()) {
+            return Map.of("sucesso", false, "mensagem", "Digite ou dite os itens para adicionar ao carrinho.");
+        }
+        String norm = normalizarTextoSemAcento(texto).toLowerCase(Locale.ROOT);
+        if (norm.matches("(?s).*\\b(cadastrar|cadastra|apagar|apaga|excluir|exclui|deletar|editar|edita|fornecedor|relatorio|financeiro|quitar|banco|configuracao)\\b.*")) {
+            return Map.of("sucesso", false, "bloqueado", true,
+                    "mensagem", "O Copiloto do PDV atua somente no carrinho atual (adicionar/ajustar itens, cliente e forma de pagamento). Use a aba Assistente IA para outras operacoes.");
+        }
+        return handleInterpretarVozPdv(body);
     }
 
     private boolean notaAtendeClimaRioWeb(Nota n, String filtroClima, String filtroRio) {
@@ -556,6 +640,120 @@ public class SazonaliseiWebServer {
             if (!filtroRio.equals(estadoRio)) return false;
         }
         return true;
+    }
+
+    private String resolverIdAtalhoPorFiltro(String foco, String clima, String rio) {
+        if ("SECA".equals(foco) || "SECA".equals(rio)) return "SECA_RIO";
+        if ("CHEIA".equals(foco) || "CHEIA".equals(rio)) return "CHEIA_RIO";
+        if ("CHUVOSO".equals(foco) || "CHUVOSO".equals(clima)) return "SEMANAS_CHUVOSAS";
+        if ("QUENTE".equals(foco) || "QUENTE".equals(clima)) return "DIAS_QUENTES";
+        if ("BOM".equals(foco)) return "PICO_FATURAMENTO";
+        return null;
+    }
+
+    private List<Map<String, Object>> calcularAtalhosSazonais(List<Nota> todasNotas, LocalDate ultimaDataReg) {
+        if (todasNotas == null || todasNotas.isEmpty()) return List.of();
+
+        class AcumMes {
+            double fat = 0, perdas = 0;
+            double somaVazao = 0, somaChuva = 0, somaTemp = 0;
+            int cntFator = 0, cntSeca = 0, cntCheia = 0, cntChuva = 0, cntQuente = 0, cntNotas = 0;
+        }
+        Map<java.time.YearMonth, AcumMes> porMes = new TreeMap<>();
+        for (Nota n : todasNotas) {
+            if (n.getDataGerada() == null) continue;
+            if (!(n instanceof NotaVenda) && !(n instanceof NotaPerda)) continue;
+            java.time.YearMonth ym = java.time.YearMonth.from(n.getDataGerada().toLocalDate());
+            AcumMes m = porMes.computeIfAbsent(ym, k -> new AcumMes());
+            m.cntNotas++;
+            if (n instanceof NotaVenda nv) {
+                m.fat += nz(nv.getValorTotal()).doubleValue();
+            } else if (n instanceof NotaPerda np) {
+                m.perdas += nz(np.getValorCustoPerda()).doubleValue();
+            }
+            var vf = n.getVinculoFatorExterno();
+            if (vf != null) {
+                double temp = vf.getClimaRegistrado() != null ? vf.getClimaRegistrado().temperaturaMedia() : 28.0;
+                double chuva = vf.getClimaRegistrado() != null ? vf.getClimaRegistrado().precipitacaoMm() : 0.0;
+                double vazao = vf.getNivelRioRegistrado() != null ? vf.getNivelRioRegistrado().vazaoM3s() : 5.0;
+                m.somaTemp += temp;
+                m.somaChuva += chuva;
+                m.somaVazao += vazao;
+                m.cntFator++;
+                if (vazao <= 2.5) m.cntSeca++;
+                if (vazao >= 7.0) m.cntCheia++;
+                if (chuva >= 5.0) m.cntChuva++;
+                if (temp >= 29.0) m.cntQuente++;
+            }
+        }
+        if (porMes.isEmpty()) return List.of();
+
+        java.time.YearMonth picoFatYm = null, baixaFatYm = null, maiorPerdaYm = null;
+        java.time.YearMonth cheiaYm = null, secaYm = null, chuvaYm = null, quenteYm = null;
+
+        for (var e : porMes.entrySet()) {
+            java.time.YearMonth ym = e.getKey();
+            AcumMes m = e.getValue();
+            if (m.fat > 0 && (picoFatYm == null || m.fat > porMes.get(picoFatYm).fat)) picoFatYm = ym;
+            if (m.fat > 0 && (baixaFatYm == null || m.fat < porMes.get(baixaFatYm).fat)) baixaFatYm = ym;
+            if (m.perdas > 0 && (maiorPerdaYm == null || m.perdas > porMes.get(maiorPerdaYm).perdas)) maiorPerdaYm = ym;
+
+            if (m.cntFator > 0) {
+                if (cheiaYm == null || m.cntCheia > porMes.get(cheiaYm).cntCheia
+                        || (m.cntCheia == porMes.get(cheiaYm).cntCheia
+                        && (m.somaVazao / m.cntFator) > (porMes.get(cheiaYm).somaVazao / Math.max(1, porMes.get(cheiaYm).cntFator)))) {
+                    cheiaYm = ym;
+                }
+                if (secaYm == null || m.cntSeca > porMes.get(secaYm).cntSeca
+                        || (m.cntSeca == porMes.get(secaYm).cntSeca
+                        && (m.somaVazao / m.cntFator) < (porMes.get(secaYm).somaVazao / Math.max(1, porMes.get(secaYm).cntFator)))) {
+                    secaYm = ym;
+                }
+                if (chuvaYm == null || m.cntChuva > porMes.get(chuvaYm).cntChuva
+                        || (m.cntChuva == porMes.get(chuvaYm).cntChuva
+                        && (m.somaChuva / m.cntFator) > (porMes.get(chuvaYm).somaChuva / Math.max(1, porMes.get(chuvaYm).cntFator)))) {
+                    chuvaYm = ym;
+                }
+                if (quenteYm == null || m.cntQuente > porMes.get(quenteYm).cntQuente
+                        || (m.cntQuente == porMes.get(quenteYm).cntQuente
+                        && (m.somaTemp / m.cntFator) > (porMes.get(quenteYm).somaTemp / Math.max(1, porMes.get(quenteYm).cntFator)))) {
+                    quenteYm = ym;
+                }
+            }
+        }
+
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (picoFatYm != null) out.add(criarAtalhoSazonal("PICO_FATURAMENTO", "Pico de Faturamento", picoFatYm, ultimaDataReg, "chart", "pico", "BOM"));
+        if (baixaFatYm != null && !baixaFatYm.equals(picoFatYm)) out.add(criarAtalhoSazonal("BAIXA_FATURAMENTO", "Baixa no Faturamento", baixaFatYm, ultimaDataReg, "dollar", "baixa", ""));
+        if (maiorPerdaYm != null) out.add(criarAtalhoSazonal("MAIOR_PERDA", "Maior Perda de Estoque", maiorPerdaYm, ultimaDataReg, "alert", "perda", ""));
+        if (cheiaYm != null) out.add(criarAtalhoSazonal("CHEIA_RIO", "Época de Cheia do Rio", cheiaYm, ultimaDataReg, "waves", "cheia", "CHEIA"));
+        if (secaYm != null) out.add(criarAtalhoSazonal("SECA_RIO", "Época de Seca do Rio", secaYm, ultimaDataReg, "sun", "seca", "SECA"));
+        if (chuvaYm != null) out.add(criarAtalhoSazonal("SEMANAS_CHUVOSAS", "Semanas Chuvosas", chuvaYm, ultimaDataReg, "cloudRain", "chuva", "CHUVOSO"));
+        if (quenteYm != null) out.add(criarAtalhoSazonal("DIAS_QUENTES", "Período Mais Quente", quenteYm, ultimaDataReg, "thermometer", "quente", "QUENTE"));
+        return out;
+    }
+
+    private Map<String, Object> criarAtalhoSazonal(
+            String id, String label, java.time.YearMonth ym, LocalDate ultimaDataReg, String icone, String tom, String foco) {
+        LocalDate ini = ym.atDay(1);
+        LocalDate fim = ym.atEndOfMonth();
+        if (ultimaDataReg != null && fim.isAfter(ultimaDataReg)) {
+            fim = ultimaDataReg;
+        }
+        String mesNome = ym.getMonth().getDisplayName(java.time.format.TextStyle.FULL, Locale.forLanguageTag("pt-BR"));
+        if (!mesNome.isEmpty()) {
+            mesNome = Character.toUpperCase(mesNome.charAt(0)) + mesNome.substring(1);
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", id);
+        m.put("label", label);
+        m.put("periodoTexto", mesNome + " " + ym.getYear());
+        m.put("inicio", ini.toString());
+        m.put("fim", fim.toString());
+        m.put("icone", icone);
+        m.put("tom", tom);
+        m.put("foco", foco);
+        return m;
     }
 
     private Map<String, Object> handleResumoInicial(HttpExchange ex) {
@@ -1088,6 +1286,9 @@ public class SazonaliseiWebServer {
         }
         if (body.get("descricao") != null) {
             paramsCat.put("descricao", String.valueOf(body.get("descricao")));
+        }
+        if (body.get("siglaUm") != null && !String.valueOf(body.get("siglaUm")).isBlank()) {
+            paramsCat.put("siglaUnidade", String.valueOf(body.get("siglaUm")).trim());
         }
         if (body.containsKey("durabilidadeDias") && body.get("durabilidadeDias") != null
                 && !String.valueOf(body.get("durabilidadeDias")).isBlank()) {
@@ -1708,7 +1909,7 @@ public class SazonaliseiWebServer {
                         }
                     }
                     NotaVenda nv = roteador.notas().emitirVendaMistaLoteEFifo(cli, desc, lotesEspecificos, itensFifo, pagsConvertidos, LocalDateTime.now());
-                    return RespostaEndpoint.ok("/notas/venda", "Venda registrada com sucesso (Nota #" + nv.getId() + ").", nv);
+                    return RespostaEndpoint.ok(RotaSistema.NOTA_VENDA_EMITIR_LOTE_DESEJAVEL, "Venda registrada com sucesso (Nota #" + nv.getId() + ").", nv);
                 }
             }
         }
@@ -2481,32 +2682,32 @@ public class SazonaliseiWebServer {
             }
         }
 
-        // Responde direto com dados vivos quando o usuario pergunta especificamente sobre localizacao/clima/previsao/eventos/alertas
-        String respostaAmbiente = tentarResponderAmbienteLocalmente(mensagem);
-        if (respostaAmbiente != null) {
-            Map<String, Object> out = montarRespostaChat(sessao, respostaAmbiente, false);
-            out.put("provedorId", "local");
-            out.put("provedorNome", "Monitor Local + Clima/Sympla");
-            out.put("humorAvatar", "happy");
-            return out;
-        }
-
-        String respostaFinanceiro = tentarResponderFinanceiroLocalmente(mensagem);
-        if (respostaFinanceiro != null) {
-            Map<String, Object> out = montarRespostaChat(sessao, respostaFinanceiro, false);
-            out.put("provedorId", "local");
-            out.put("provedorNome", "Financeiro e Notas Sazonalisei");
-            out.put("humorAvatar", "happy");
-            return out;
-        }
-
-        String respostaAnalise = tentarResponderAnaliseLocalmente(mensagem);
-        if (respostaAnalise != null) {
-            Map<String, Object> out = montarRespostaChat(sessao, respostaAnalise, false);
-            out.put("provedorId", "local");
-            out.put("provedorNome", "Motor Analitico Sazonalisei");
-            out.put("humorAvatar", "happy");
-            return out;
+        boolean iaPronta = agente.getProvedor() != null && agente.getProvedor().verificarPronto() == null;
+        if (!iaPronta && !mensagem.trim().startsWith("$$")) {
+            String respostaAmbiente = tentarResponderAmbienteLocalmente(mensagem);
+            if (respostaAmbiente != null) {
+                Map<String, Object> out = montarRespostaChat(sessao, respostaAmbiente, false);
+                out.put("provedorId", "local");
+                out.put("provedorNome", "Monitor Local + Clima/Sympla");
+                out.put("humorAvatar", "happy");
+                return out;
+            }
+            String respostaFinanceiro = tentarResponderFinanceiroLocalmente(mensagem);
+            if (respostaFinanceiro != null) {
+                Map<String, Object> out = montarRespostaChat(sessao, respostaFinanceiro, false);
+                out.put("provedorId", "local");
+                out.put("provedorNome", "Financeiro e Notas Sazonalisei");
+                out.put("humorAvatar", "happy");
+                return out;
+            }
+            String respostaAnalise = tentarResponderAnaliseLocalmente(mensagem);
+            if (respostaAnalise != null) {
+                Map<String, Object> out = montarRespostaChat(sessao, respostaAnalise, false);
+                out.put("provedorId", "local");
+                out.put("provedorNome", "Motor Analitico Sazonalisei");
+                out.put("humorAvatar", "happy");
+                return out;
+            }
         }
 
         String promptEfetivo = somenteConsulta
@@ -2517,7 +2718,7 @@ public class SazonaliseiWebServer {
         if (somenteConsulta) {
             BandejaOperacoesContexto bCons = agente.obterBandeja(sessaoEfetiva);
             if (bCons != null && bCons.temItens()) {
-                bCons.limpar();
+                bCons.fecharJanela();
             }
         }
         return montarRespostaChat(sessaoEfetiva, bruto, false);
@@ -2537,7 +2738,8 @@ public class SazonaliseiWebServer {
                         || low.contains("aberto") || low.contains("devedor")))
                 || (low.contains("saldo") && low.split("\\s+").length <= 8 && !low.contains("caixa"))
         );
-        boolean perguntaDivida = low.contains("devendo") || low.contains("devo") || low.contains("deve")
+        boolean verboDevoAcao = low.matches("(?s).*\\bdevo\\s+(comprar|fazer|pedir|repor|vender|estoque|investir|subir)\\b.*");
+        boolean perguntaDivida = low.contains("devendo") || (!verboDevoAcao && low.matches("(?s).*\\b(devo|deve)\\b.*"))
                 || low.contains("a pagar") || low.contains("contas a pagar") || low.contains("a receber")
                 || low.contains("fiado") || low.contains("inadimpl") || low.contains("pendenc") || low.contains("pendênc")
                 || low.contains("ressarcimento") || low.contains("abatimento") || mencionaSaldoPessoaOuNaoLimite;
@@ -3085,6 +3287,7 @@ public class SazonaliseiWebServer {
                     String servico = String.valueOf(body.getOrDefault("servico", "gemini")).toLowerCase(Locale.ROOT);
                     Map<String, Object> res = switch (servico) {
                         case "japiim" -> new JapiimOpenWebUiProvedor().testarConexao();
+                        case "antigravity", "agy" -> new br.com.senac.integracao.ia.AntigravityCliProvedor().testarConexao();
                         case "sympla" -> symplaService.testarConexao();
                         default -> new GeminiClientService().testarConexao();
                     };

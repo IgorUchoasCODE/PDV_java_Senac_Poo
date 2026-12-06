@@ -266,6 +266,10 @@ public class ProdutoController {
     }
 
     public Produto atualizarProdutoPorIdOuNome(Long idProduto, String nomeAtual, String novoNome, String novaDescricao) {
+        return atualizarProdutoPorIdOuNome(idProduto, nomeAtual, novoNome, novaDescricao, null);
+    }
+
+    public Produto atualizarProdutoPorIdOuNome(Long idProduto, String nomeAtual, String novoNome, String novaDescricao, String novaSiglaUm) {
         Produto p = resolverPorIdOuNome(idProduto, nomeAtual);
         if (p == null) {
             throw new IllegalArgumentException("Produto não encontrado para atualização (ID: " + idProduto + ", Nome: " + nomeAtual + ").");
@@ -275,6 +279,17 @@ public class ProdutoController {
         }
         if (novaDescricao != null) {
             p.setDescricao(novaDescricao.trim());
+        }
+        if (novaSiglaUm != null && !novaSiglaUm.isBlank()) {
+            String sigla = novaSiglaUm.trim();
+            Um novaUm = umDAO.buscarPorSigla(sigla.toUpperCase(java.util.Locale.ROOT));
+            if (novaUm == null) {
+                novaUm = umDAO.buscarPorSigla(sigla);
+            }
+            if (novaUm == null) {
+                throw new IllegalArgumentException("Unidade de medida não encontrada para a sigla: " + sigla);
+            }
+            p.setUm(novaUm);
         }
         return produtoDAO.atualizar(p);
     }

@@ -70,7 +70,11 @@ public class OpenAiCompativelProvedor implements ProvedorIA {
 
     @Override
     public boolean suportaMidia() {
-        return false;
+        String u = urlEfetiva().toLowerCase(Locale.ROOT);
+        String m = modeloEfetivo().toLowerCase(Locale.ROOT);
+        return u.contains("openai.com") || u.contains("openrouter.ai")
+                || m.contains("gpt-4o") || m.contains("gpt-4.1") || m.contains("gpt-5")
+                || m.contains("vision") || m.contains("gemini") || m.contains("llava");
     }
 
     @Override
@@ -124,7 +128,26 @@ public class OpenAiCompativelProvedor implements ProvedorIA {
                 }
             }
         }
-        messages.add(Map.of("role", "user", "content", pedido.mensagem()));
+        String mensagemUsuario = pedido.mensagem();
+        if (pedido.anexo() != null && pedido.anexo().length > 0
+                && pedido.mimeType() != null && pedido.mimeType().startsWith("audio/")) {
+            String transcricao = transcreverAudioOpenAi(pedido.anexo(), pedido.mimeType());
+            mensagemUsuario = (mensagemUsuario != null ? mensagemUsuario + "\n" : "")
+                    + "Transcrição do áudio do usuário: \"" + transcricao + "\"";
+        }
+
+        if (pedido.anexo() != null && pedido.anexo().length > 0
+                && pedido.mimeType() != null && pedido.mimeType().startsWith("image/")) {
+            String b64 = Base64.getEncoder().encodeToString(pedido.anexo());
+            String dataUri = "data:" + pedido.mimeType() + ";base64," + b64;
+            List<Map<String, Object>> contentParts = List.of(
+                    Map.of("type", "text", "text", mensagemUsuario),
+                    Map.of("type", "image_url", "image_url", Map.of("url", dataUri))
+            );
+            messages.add(Map.of("role", "user", "content", contentParts));
+        } else {
+            messages.add(Map.of("role", "user", "content", mensagemUsuario));
+        }
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", modeloEfetivo());
@@ -170,6 +193,49 @@ public class OpenAiCompativelProvedor implements ProvedorIA {
             }
         }
         return new RespostaIA(texto, chamadas);
+    }
+
+    private String endpointTranscricao() {
+        String base = urlEfetiva();
+        if (base.endsWith("/chat/completions")) {
+            base = base.substring(0, base.length() - "/chat/completions".length());
+        }
+        return base + "/audio/transcriptions";
+    }
+
+    private String transcreverAudioOpenAi(byte[] audioBytes, String mimeType) throws Exception {
+        String ext = mimeType.contains("mp4") || mimeType.contains("m4a") ? "m4a"
+                : (mimeType.contains("ogg") ? "ogg" : (mimeType.contains("wav") ? "wav" : "webm"));
+        String boundary = "----SazonaliseiBoundary" + System.currentTimeMillis();
+        var baos = new java.io.ByteArrayOutputStream();
+        String partHeader = "--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"model\"\r\n\r\nwhisper-1\r\n"
+                + "--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"language\"\r\n\r\npt\r\n"
+                + "--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"file\"; filename=\"audio." + ext + "\"\r\n"
+                + "Content-Type: " + mimeType + "\r\n\r\n";
+        baos.write(partHeader.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        baos.write(audioBytes);
+        baos.write(("\r\n--" + boundary + "--\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        HttpRequest.Builder rb = HttpRequest.newBuilder()
+                .uri(URI.create(endpointTranscricao()))
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .timeout(Duration.ofSeconds(timeoutEfetivo()))
+                .POST(HttpRequest.BodyPublishers.ofByteArray(baos.toByteArray()));
+        if (!chaveEfetiva().isBlank()) {
+            rb.header("Authorization", "Bearer " + chaveEfetiva());
+        }
+        HttpResponse<String> resp = http.send(rb.build(), HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) {
+            throw new IOException("Erro ao transcrever áudio (HTTP " + resp.statusCode() + "): " + resp.body());
+        }
+        String texto = om.readTree(resp.body()).path("text").asText("").trim();
+        if (texto.isBlank()) {
+            throw new IOException("Não foi possível entender o áudio gravado.");
+        }
+        return texto;
     }
 
     /** O JSON Schema da API OpenAI usa tipos em minúsculo ("object"), o do Gemini em maiúsculo. */
